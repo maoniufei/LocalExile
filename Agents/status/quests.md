@@ -145,6 +145,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Belly side doors and the wall to The Harvest open in place with their animation and stay open (when used, after
   Piety's talk); the four arena doors go when their guardian dies. Malachai's
   first form retreats after Piety is cleansed at 75% and 50% life. His second form starts at 92% in the next arena.
+  Each Grand Arena exit door opens once its own arena's monsters are dead.
   Hearts open at 70%, 40% and 20%, each restoring 30% of his maximum life. His portal returns to Highgate.
   The Ossuary `PurityBox` triggers a skeleton ambush and its lever opens the passage after the Sign is taken.
   Control Blocks spawns `DestroyedOriathObstructions` after `a5q4-KilledBoss`.

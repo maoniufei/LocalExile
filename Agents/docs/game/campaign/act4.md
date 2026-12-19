@@ -363,8 +363,9 @@ STEPS = [
 
 ### Gates
 - `1_4_5_1`, `1_4_5_2` EndQuestFlags `a4q2-UsedBanner`; `DreamPortal` as in a4q3.
-- `AreaTransitionToggleableReverse` (Transitionable) inside The Grand Arena: in-area transitions whose state the real
-  server toggles as the arena waves end. Their destinations are in-level and not known from the tables.
+- `AreaTransitionToggleableReverse` (Transitionable) inside The Grand Arena: the four in-area arena exits. Their state
+  follows the arena: each opens once the hostile monsters anchored in its own room are dead, and `a4q4-FinishedArenas`
+  remains the final fallback that opens all of them. Their destinations are in-level.
 
 ### Rewards
 None of its own (offer 29 in a4q1).

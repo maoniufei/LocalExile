@@ -108,7 +108,7 @@ public static partial class Game
                 && player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) != true)
                 continue;
             byte actual = ActualLayoutTransitionState(player, id, transition);
-            byte target = ClientHasQuestFlag(player, flag) ? Math.Max(actual, spec.FlagSyncState) : (byte)1;
+            byte target = CampaignTransitionFlagSatisfied(player, id, spec) ? Math.Max(actual, spec.FlagSyncState) : (byte)1;
             if (actual == target) continue;
             bool shown;
             lock (player.Connection.ShownTransitions) shown = player.Connection.ShownTransitions.Contains(id);
@@ -187,7 +187,17 @@ public static partial class Game
         };
     }
 
-    static byte InitialCampaignTransitionState(Player player, AreaTransitionObject transition)
+    /// <summary>Whether a scripted transition's flag gate is satisfied. The Grand Arena's arena exits also open for the
+    /// instance once their own arena is cleared, without waiting for the final <c>a4q4-FinishedArenas</c> flag.</summary>
+    static bool CampaignTransitionFlagSatisfied(Player player, uint id, CampaignTransitionSpec spec)
+    {
+        if (spec.Flag is null) return false;
+        if (ClientHasQuestFlag(player, spec.Flag)) return true;
+        return string.Equals(spec.Type, DaressoKaomEncounters.GrandArenaExitType, StringComparison.OrdinalIgnoreCase)
+            && DaressoKaomEncounters.GrandArenaExitOpen(player.Instance, id);
+    }
+
+    static byte InitialCampaignTransitionState(Player player, uint id, AreaTransitionObject transition)
     {
         var type = CampaignTransitionType(transition);
         if (FindCampaignTransitionSpec(type, player.Layout.Id) is not { } spec) return 2;
@@ -195,7 +205,7 @@ public static partial class Game
         if (string.Equals(spec.Type, MalachaiEncounter.MalachaiDeathPortalType, StringComparison.OrdinalIgnoreCase))
             return player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) == true
                 && ClientHasQuestFlag(player, spec.Flag) ? spec.OpenState : (byte)1;
-        return ClientHasQuestFlag(player, spec.Flag) ? spec.OpenState : (byte)1;
+        return CampaignTransitionFlagSatisfied(player, id, spec) ? spec.OpenState : (byte)1;
     }
 
     static byte ActualLayoutTransitionState(Player player, uint id, AreaTransitionObject transition)
@@ -205,7 +215,7 @@ public static partial class Game
             return AreaTransitionObject.NormalizeTransitionState(delivered);
         if (transition.TransitionState is byte layoutState)
             return AreaTransitionObject.NormalizeTransitionState(layoutState);
-        return AreaTransitionObject.NormalizeTransitionState(InitialCampaignTransitionState(player, transition));
+        return AreaTransitionObject.NormalizeTransitionState(InitialCampaignTransitionState(player, id, transition));
     }
 
     internal static byte CampaignTransitionStateOf(Player player, uint id, AreaTransitionObject transition) =>
@@ -226,7 +236,7 @@ public static partial class Game
                 ? transition with { Components = components } : transition;
             byte state = runtime.DeliveredStates.TryGetValue(id, out byte stored)
                 ? AreaTransitionObject.NormalizeTransitionState(stored)
-                : AreaTransitionObject.NormalizeTransitionState(InitialCampaignTransitionState(player, withComponents));
+                : AreaTransitionObject.NormalizeTransitionState(InitialCampaignTransitionState(player, id, withComponents));
             runtime.DeliveredStates[id] = state;
             runtime.PendingStates.Remove(id);
             var updated = ApplyCampaignTransitionState(withComponents, state);
@@ -338,12 +348,12 @@ public static partial class Game
     /// <summary>Whether the exit may be used now: scripted exits require their quest flag and their actual delivered/layout
     /// open state; normal exits are unchanged. The client also disables untransitioned scripted exits, so this guards the
     /// server's walk estimate and refusal.</summary>
-    static bool CampaignTransitionFlagOpen(Player player, AreaTransitionObject transition)
+    static bool CampaignTransitionFlagOpen(Player player, uint id, AreaTransitionObject transition)
     {
         if (!HasQuestObjectsModule(player)) return true;
         var spec = FindCampaignTransitionSpec(CampaignTransitionType(transition), player.Layout.Id);
         if (spec?.Flag is null) return true;
-        return ClientHasQuestFlag(player, spec.Flag);
+        return CampaignTransitionFlagSatisfied(player, id, spec);
     }
 
     public static bool CampaignTransitionUsable(Player player, AreaTransitionObject transition)
@@ -351,10 +361,10 @@ public static partial class Game
         if (!HasQuestObjectsModule(player)) return true;
         var type = CampaignTransitionType(transition);
         if (FindCampaignTransitionSpec(type, player.Layout.Id) is not { ScriptedOnEntry: true }) return true;
+        uint id = TransitionIdOf(player, transition);
         // Re-derive the flag requirement instead of trusting the cached state: a removed quest flag closes the exit
         // even if no 0x02bc update reached the client yet.
-        if (!CampaignTransitionFlagOpen(player, transition)) return false;
-        uint id = TransitionIdOf(player, transition);
+        if (!CampaignTransitionFlagOpen(player, id, transition)) return false;
         byte state = id != 0
             ? ActualLayoutTransitionState(player, id, transition)
             : transition.TransitionState is byte layoutState
@@ -401,7 +411,7 @@ public static partial class Game
                 && player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) != true)
                 continue;
             byte current = ActualLayoutTransitionState(player, id, transition);
-            byte target = ClientHasQuestFlag(player, flag) ? Math.Max(current, spec.FlagSyncState) : (byte)1;
+            byte target = CampaignTransitionFlagSatisfied(player, id, spec) ? Math.Max(current, spec.FlagSyncState) : (byte)1;
             if (current != target)
                 await SetCampaignTransitionState(player, id, target, why);
         }
@@ -465,7 +475,7 @@ public static partial class Game
                 && player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) != true)
                 continue;
             byte next;
-            if (ClientHasQuestFlag(player, flag))
+            if (CampaignTransitionFlagSatisfied(player, id, spec))
             {
                 byte current = ActualLayoutTransitionState(player, id, transition);
                 next = Math.Max(current, spec.FlagSyncState);

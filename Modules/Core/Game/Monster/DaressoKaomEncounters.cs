@@ -15,6 +15,8 @@ public static class DaressoKaomEncounters
     public const string KaomsStronghold = "1_4_4_3";
     public const string DaressosDream = "1_4_5_1";
     public const string GrandArena = "1_4_5_2";
+    internal const string GrandArenaExitType = "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse";
+    const string GrandArenaExitStatePrefix = "DaressoKaom/GrandArenaExit/";
     internal const string Colosseum = "MapWorldsColosseum";
     internal const string AtlasColosseum = "MapAtlasColosseum";
     const string MapDaresso = "Metadata/Monsters/Daresso/DaressoMapBoss";
@@ -89,6 +91,12 @@ public static class DaressoKaomEncounters
     static readonly RuleTable<Player, ArenaHazards.Exposure> GroundExposures = new();
 
     static bool TraceEnabled => Environment.GetEnvironmentVariable("CAMPAIGN_TRACE") == "1";
+
+    static string GrandArenaExitStateKey(uint transitionId) => GrandArenaExitStatePrefix + transitionId;
+
+    /// <summary>Whether this arena instance's exit transition has been opened by clearing its own room.</summary>
+    internal static bool GrandArenaExitOpen(InstanceState? instance, uint transitionId) =>
+        instance is not null && instance.ContentState.ContainsKey(GrandArenaExitStateKey(transitionId));
 
     // daresso_mapboss.ot preloads both models. The swap order is known, the life thirds are provisional.
     // Keep the latest model in the shared create so a returning viewer sees it without replaying earlier swaps.
@@ -853,6 +861,7 @@ public static class DaressoKaomEncounters
     sealed record SwordVortex((int X, int Y) At, double Ends, double Radius);
     sealed record ActiveSwordTrap(uint Id, double Ends);
     sealed record PersistedGladiatorTrioState(string[] ConfirmedDead, bool Completed);
+    readonly record struct ArenaExitGate(uint Id, (int X0, int Y0, int X1, int Y1) Box);
 
     sealed class GrandArenaFight
     {
@@ -871,6 +880,10 @@ public static class DaressoKaomEncounters
         readonly List<uint> pendingPrisonRemovals = [];
         readonly HashSet<uint> clones = [];
         readonly List<ActiveSwordTrap> swordTraps = [];
+        readonly List<ArenaExitGate> arenaExitGates = [];
+        readonly List<(int X0, int Y0, int X1, int Y1)> arenaExitRooms = [];
+        readonly HashSet<uint> openedArenaExitGates = [];
+        bool arenaExitGatesInitialized;
         readonly Dictionary<uint, (string VarietyId, SpawnedMonster Monster)> trackedTrio = [];
         readonly HashSet<string> confirmedDeadTrioVarieties = new(StringComparer.Ordinal);
         readonly Lock trioKillLock = new();
@@ -975,6 +988,9 @@ public static class DaressoKaomEncounters
             List<(int X, int Y)> trioBossPoints = [];
             if (ServerLevels.For(GrandArena, seed) is { } level)
             {
+                var arenaExitPaths = level.Exits
+                    .Where(e => string.Equals(e.Object.Type, GrandArenaExitType, StringComparison.OrdinalIgnoreCase) && e.Room is not null)
+                    .Select(e => e.Room!).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 var seenRooms = new HashSet<(string, int, int, int)>();
                 foreach (var record in level.Records)
                     foreach (var room in record.Rooms)
@@ -984,6 +1000,7 @@ public static class DaressoKaomEncounters
                         if (!seenRooms.Add((path.ToLowerInvariant(), room.X, room.Y, room.Orientation))) continue;
                         var (w, h) = Orientation.Size(room.Orientation, room.Room.Width * 23, room.Room.Height * 23);
                         var box = (room.X * 23, room.Y * 23, room.X * 23 + w, room.Y * 23 + h);
+                        if (arenaExitPaths.Contains(Path.GetFileName(path))) arenaExitRooms.Add(box);
                         if (path.EndsWith("/gladiators.arm", StringComparison.OrdinalIgnoreCase))
                         {
                             trioBounds.Add(box);
@@ -1018,6 +1035,65 @@ public static class DaressoKaomEncounters
                 trioDoorPlacements = allColosseumDoors;
             }
             daressoDoorPlacements = placements.Of(ColosseumDaressoDoorType);
+        }
+
+        static bool InRoom((int X0, int Y0, int X1, int Y1) box, (int X, int Y) at) =>
+            at.X >= box.X0 && at.X <= box.X1 && at.Y >= box.Y0 && at.Y <= box.Y1;
+
+        void InitializeArenaExitGates(Player runner)
+        {
+            if (arenaExitGatesInitialized) return;
+            arenaExitGatesInitialized = true;
+            foreach (var (id, transition) in runner.Layout.AreaTransitions)
+            {
+                if (!string.Equals(CampaignTransitionType(transition), GrandArenaExitType, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                bool found = false;
+                var box = default((int X0, int Y0, int X1, int Y1));
+                foreach (var candidate in arenaExitRooms)
+                    if (InRoom(candidate, (transition.GridX, transition.GridY)))
+                    {
+                        box = candidate;
+                        found = true;
+                        break;
+                    }
+                if (!found) continue;
+                arenaExitGates.Add(new ArenaExitGate(id, box));
+                if (GrandArenaExitOpen(instance, id)) openedArenaExitGates.Add(id);
+            }
+        }
+
+        bool LivingInRoom((int X0, int Y0, int X1, int Y1) box)
+        {
+            bool Anchored((int X, int Y) at) => at != default && InRoom(box, at);
+            foreach (var m in area.Monsters.Values)
+                if (m.Hostile && Alive(m) && Anchored(m.SpawnAnchor)) return true;
+            foreach (var m in area.DormantMonsters.Values)
+                if (m.Hostile && Alive(m) && Anchored(m.SpawnAnchor)) return true;
+            if (instance.World.HeldBackMonsters is { Count: > 0 } held)
+                foreach (var h in held)
+                    if (h.Hostile && h.Life > 0 && Anchored((h.X, h.Y))) return true;
+            return false;
+        }
+
+        async Task SyncArenaExitGates(Player runner)
+        {
+            InitializeArenaExitGates(runner);
+            if (arenaExitGates.Count == 0 || area.Monsters.Count == 0) return;
+            foreach (var gate in arenaExitGates)
+            {
+                if (openedArenaExitGates.Contains(gate.Id) || LivingInRoom(gate.Box)) continue;
+                openedArenaExitGates.Add(gate.Id);
+                instance.ContentState[GrandArenaExitStateKey(gate.Id)] = "1";
+            }
+            if (openedArenaExitGates.Count == 0) return;
+            foreach (var p in ActivePlayers(runner))
+            {
+                if (p.Closed || p.LeavingArea || !ReferenceEquals(p.Instance, instance)) continue;
+                foreach (var gate in arenaExitGates)
+                    if (openedArenaExitGates.Contains(gate.Id))
+                        await SetCampaignTransitionState(p, gate.Id, 2, "Grand Arena arena cleared");
+            }
         }
 
         public void StopAndClear(InstanceState instance)
@@ -1124,6 +1200,7 @@ public static class DaressoKaomEncounters
                 await SyncProgressAll(runner);
             }
             await StepGladiatorTrio(runner, now);
+            await SyncArenaExitGates(runner);
 
             var dEntry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == DaressoBoss);
             if (dEntry.Value is { } daresso)
