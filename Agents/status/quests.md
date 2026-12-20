@@ -149,6 +149,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Hearts open at 70%, 40% and 20%, each restoring 30% of his maximum life. His portal returns to Highgate.
   The Ossuary `PurityBox` triggers a skeleton ambush and its lever opens the passage after the Sign is taken.
   Control Blocks spawns `DestroyedOriathObstructions` after `a5q4-KilledBoss`.
+  The Grand Arena's four in-area arena exits are usable from area entry in LocalExile (observed server behavior;
+  original-game parity not verified).
   Original-server timing and damage comparison remain pending. Driver: `scripts/dev/campaign/quests/a[456]q*.py`.
   Code: `Acts/Act4.cs`, `Acts/Act5.cs`, `Acts/Act6.cs` (QuestObjects module), Highgate's two Diallas in `NPC/TownNpcs.cs`.
   Docs: [12](../docs/protocol/12-quests.md) §13–15; [act 4](../docs/game/campaign/act4.md),
