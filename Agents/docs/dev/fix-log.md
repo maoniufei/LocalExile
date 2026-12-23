@@ -125,4 +125,4 @@
   - 日志：`analysis/stats-stall-20261223/v5-filthy-build.log`、`v5c-filthy-{check,install}.log`（工作区）；Atlas 诊断文件 `Client/atlas-debug.log` 仅诊断时存在，已删除不再写入。
 - 规则：已在 `E:\LocalExile\AGENTS.md` 与 DSH 工作区 `AGENTS.md` 增加「修改任何 bug 前先查 fix-log 和 localization-zh README；方案/记录必须写查过条目与结论，未查记录不得改代码」；`check_filthy_zh.py` 增加新 marker。
 - 风险与回退：RawAccess 仅用于 Atlas 节点对齐和节点屏幕坐标计算，不写游戏内存；但权限提示会出现（NC009 warning 已由本地 installer 按 manifest 明确允许）。未切换 rawAccess 前可用旧构建。其余为客户端绘制逻辑，无服务端/协议改动。回退点 `.replaced\fb25b8a71b75464abdbf08231b3daa79`（Clean 安装前）与更早备份；旧 DLL 哈希见上一条目。
-- 相关：本地 overlay 与 `maoniufei/filthy-cheater-mod` `feat/maphack-zh-improvements` 新提交（见下一条 commit 记录）；`Mods/localization-zh/README.md` 本节。
+- 相关：本地 overlay 与 `maoniufei/filthy-cheater-mod` `feat/maphack-zh-improvements` 提交 `6fb5106a4ced0c5904977e2b65503ac9b2449060`（已推送）；LocalExile 规则与记录提交 `0e1870d39`；`Mods/localization-zh/README.md` 本节。
