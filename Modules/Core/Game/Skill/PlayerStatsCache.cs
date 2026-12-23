@@ -439,8 +439,41 @@ public static partial class Game
     static readonly bool VerifyFrameStats = Environment.GetEnvironmentVariable("Game_STATS_FRAME_VERIFY") == "1";
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> FrameStatsMisses = new();
 
+    // A slow Stats phase blocks every area member. When the phase takes longer than this, log what it spent on the stat
+    // graph and what the runtime paused for GC; "stats 615 ms" in the frame log is otherwise attributed to this phase
+    // even when a runtime-wide pause or a completely different part of the phase paid for it.
+    const double StatsSlowLogMs = 25.0;
+
     /// <summary>The player's part of the Stats phase.</summary>
     internal static void StepPlayerStats(Player player)
+    {
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        TimeSpan pauseBefore = GC.GetTotalPauseDuration();
+        long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+        int gen0Before = GC.CollectionCount(0), gen1Before = GC.CollectionCount(1), gen2Before = GC.CollectionCount(2);
+        long runsBefore = FrameStatsOf.TryGetValue(player, out FrameStats? before) && before.Graph is { } beforeGraph
+            ? beforeGraph.RuleRuns : 0;
+        try
+        {
+            StepPlayerStatsCore(player);
+        }
+        finally
+        {
+            double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            if (ms >= StatsSlowLogMs)
+            {
+                double pauseMs = (GC.GetTotalPauseDuration() - pauseBefore).TotalMilliseconds;
+                long runsAfter = FrameStatsOf.TryGetValue(player, out FrameStats? after) && after.Graph is { } afterGraph
+                    ? afterGraph.RuleRuns : 0;
+                long alloc = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+                Console.WriteLine($"[stats] {player.Connection.Remote} StepPlayerStats took {ms:0} ms: graph rules {runsAfter - runsBefore}, " +
+                    $"GC pause {pauseMs:0} ms, gen0/1/2 +{GC.CollectionCount(0) - gen0Before}/{GC.CollectionCount(1) - gen1Before}/{GC.CollectionCount(2) - gen2Before}, " +
+                    $"thread alloc {alloc / 1048576.0:0.0} MB");
+            }
+        }
+    }
+
+    static void StepPlayerStatsCore(Player player)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent
             || player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)) return;

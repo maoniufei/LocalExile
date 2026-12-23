@@ -664,6 +664,8 @@ public sealed class AreaFrames
                 for (int caughtUp = 0; next <= now && caughtUp < MaxCatchUpFrames; next += frame, caughtUp++)
                 {
                     long t0 = Stopwatch.GetTimestamp();
+                    long gcPauseBefore = GC.GetTotalPauseDuration().Ticks;
+                    int gen2Before = GC.CollectionCount(2);
                     // What the last step's work still had to do, before its frame ends.
                     Pump();
                     // The pump can detach the last member during catch-up. Stop before stepping an empty area.
@@ -783,7 +785,8 @@ public sealed class AreaFrames
                             Console.WriteLine($"[frames] slow frame {Frame}: settle {Ms(t0, t1):0} ms, input {Ms(t1, t2):0} ms" +
                                 $", frame ends {Ms(t2, t3):0} ms, area {Ms(t3, t4):0} ms (its step {Area?.LastStepMs:0}: {Area?.LastStepParts}), loops {Ms(t4, Stopwatch.GetTimestamp()):0} ms" +
                                 $" ({due.Count} due: {string.Join(" ", due.GroupBy(w => w.Role).Select(g => $"{g.Key}x{g.Count()}"))})" +
-                                (Area is { Systems.All.Count: > 0 } slow ? "; slowest systems: " + string.Join(", ", slow.Systems.Slowest(3).Select(s => $"{s.Name} {s.LastMs:0} ms")) : ""));
+                                (Area is { Systems.All.Count: > 0 } slow ? "; slowest systems: " + string.Join(", ", slow.Systems.Slowest(3).Select(s => $"{s.Name} {s.LastMs:0} ms")) : "") +
+                                $"; gc pause {TimeSpan.FromTicks(GC.GetTotalPauseDuration().Ticks - gcPauseBefore).TotalMilliseconds:0} ms, gen2 +{GC.CollectionCount(2) - gen2Before}");
                     }
                     finally { dueScratch.Clear(); }
                 }
