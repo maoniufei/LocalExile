@@ -34,7 +34,7 @@
 - 根因：**待验证**（不把假设写成结论）。下一步靠下面的诊断区分。
 - 本轮处理（非根因修复）：在 `StepPlayerStats` 外包一层计时，超过 25 ms 时输出 `[stats] ... StepPlayerStats took ...: graph rules ..., GC pause ..., gen0/1/2 ..., thread alloc ...`；`AreaFrames` 的每条 `slow frame` 追加 `gc pause ... ms, gen2 +N`。本轮以 `Game_TRACE=lag,latency` 重启 Gateway，`[latency-totals]` 已有 `gc-pause=` / `stat-builds=` / `gc-gen2=`。这样下一次偶发时可以直接判断是 GC 还是规则/技能重建。
   - 改动文件：`Modules/Core/Game/Skill/PlayerStatsCache.cs`、`src/GameServer.Gateway/Connection/AreaFrames.cs`；提交 `e3854024f`（本地 `local/integrated-fixes`，已推送 `fork/local/integrated-fixes`）。
-- 验证：`dotnet build GameServer.slnx -c Release` 0 warnings / 0 errors（`analysis/stats-stall-20261223/v4-build.log`）；已用 `live.ps1 -Release` 重启并加载 mod。根因修复尚未完成，待下一次复现日志。
+- 验证：`dotnet build GameServer.slnx -c Release` 0 warnings / 0 errors（`analysis/stats-stall-20261223/v4-build.log`）；Core 572 passed、Data 49 passed、Gateway 73 passed / 1 skipped（`v4-GameServer.*.Tests.log`）；已用 `live.ps1 -Release` 重启、登录并加载 mod；`[latency-totals]` 中已出现 `gc-pause=`/`gc-gen2=`/`stat-builds=`。根因修复尚未完成，待下一次复现日志。
 - 历史：17:44 的 539 ms stats 停顿曾怀疑为 stats 计算；上游 PR #2563（`d0f005593`、`2244e6dc3` 等）修复了药剂使用/Elusive 的 stat 缓存失效。19:43 复发说明还有别的路径。
 - 风险与回退：仅新增日志/测量，不改统计语义；`GC.GetTotalPauseDuration()` 读数是运行时全局停顿时间，不含其他进程。回退上述两文件改动即可。
 
