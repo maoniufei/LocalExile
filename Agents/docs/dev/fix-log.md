@@ -355,3 +355,21 @@
 - 验证：`dotnet build GameServer.slnx -c Release` 0 warning / 0 error；Core 572、Data 49、Gateway 73 passed / 1 skipped；重启 13:25 成功、客户端在游戏中；`[load-events]` 藏身处样例已输出（见上）。**地图 load-events 尚未取得；优化尚未实现**。
 - 风险与回退：只加逐 owner 计时和 ≥5ms 日志，不改逻辑；回退 `bd2040140` 即可。`loaded`/`load-parts` 的 244ms 与 13:05 的 323ms 都是入口路径，尚未修复。
 - 相关：13:15 条目的 `[load-parts]`；13:23 的 244ms 说明入口成本可按 `send-player` / `populate` / `run-player-entered` 继续拆分。
+
+
+## 2026-12-24 13:33 两次卡顿：13:27:36 necropolis RulesetAction 313ms + 13:27:41 入口 337ms（load-events 已细分）
+
+- 现象：用户 13:28 左右说“出现了2次卡顿”。`live-gateway.log` 在 13:27:36 与 13:27:41 各有一条 300ms 级阻塞，正好两次。
+- 先查记录：13:15/13:23 的 load-parts/load-events 诊断已生效；12:39 的 Settlers 227ms 诊断仍待同条件复现。本次两条都不属于 Settlers AreaTick（本轮没有 `[Settlers] TickOperations` / `Operations AreaTick` 出口）。
+- 证据（`E:\LocalExile\logs\live-gateway.log`）：
+  - **第 1 次** 13:27:36.883 `[events] necropolis RulesetAction(0xa0) took 313 ms`；同刻 `slow handler: 0x02ca took 314 ms`；13:27:36.884 `<= 0x00e7 Atlas node 0x6764 selected: Overgrown Shrine ...`；13:27:36.886 `slow frame 2380: input 315 ms ... area 1 ms ... gc pause 0 ms`。`[latency-handlers]` 记 `0x02ca=315msx5`。这是停在藏身处、打开/选择地图时发生的 313ms，**不是**进入地图的 337ms；发生在 Atlas 节点选择消息之前（同一连接顺序处理）。
+  - **第 2 次** 13:27:41.759 `[load-parts] ... MapWorldsOvergrownShrine 337 ms: pre=0, send-player=68, player-entered-area=0, visit/audio=0, model=0, frames/grace=1, populate=134, remaining/ground=2, weapon/npcs/stash=1, pushout/reply=0, fixtures=62, add-player=0, run-player-entered=56, client-ready=13`；随后 13:27:41.785 `slow frame 18: input 361 ms ... gc pause 18 ms`。相同入口的 `[load-events]`：`AreaPopulated Mercenary 11 ms, Abyss 42 ms`；`AreaGenerated Game 7 ms, Delve 42 ms`；`PlayerEntered Settlers 11 ms, Blight 26 ms`；`ClientReady necropolis 13 ms`（其余 owner <5ms）。`slow handler: 0x007d took 337 ms`。
+  - 对照：同一次 13:27:46 藏身处入口只有 78ms，13:27:49 再入 MapWorldsOvergrownShrine 只有 70ms（load-parts 无 ≥5ms 的 load-events）。说明 337ms 的首次地图入口成本随内容和模块状态变化，不是每次固定长；13:23 那次是 244ms（populate 128 / send-player 43 / run-player-entered 42 / fixtures 18）。
+  - 13:27:36 的 313ms 未输出 `[necropolis-perf]` 是因为此前改的 necropolis 诊断没有真正安装到运行的 DLL：直接 `dotnet build ...\necropolis.csproj` 用了默认 LocalExileRoot，指向错误的 `Mods/LocalExile`。13:32 改用 `-p:LocalExileRoot=E:\LocalExile\` 后输出到 `Mods\Binaries\necropolis\necropolis.dll`（mtime 13:32:38），13:33 重启后新日志生效：`[necropolis-perf] ClientHandshake handled=False took 54 ms (payload 1817)` 与 `[events] necropolis RulesetAction(0xa0) took 57 ms` 同时出现。13:33:30 藏身处 load-parts 343ms（send-player 182，run-player-entered 104）。
+- 本轮处理（诊断，未修根因）：
+  - `Mods/LocalExile-Mods/mods/necropolis/Server/ServerBridgeLite.cs`：包装 `DispatchIncomingEnvelopeAsync`→`DispatchIncomingEnvelopeCoreAsync`，若单条 envelope 处理 ≥50ms，输出 `[necropolis-perf] {MessageType} handled=... took ... ms (payload ...)`。下次就能知道 313ms 是 `MorgueRequestState`、`MorgueEstimateCraftResult` 或其他消息。
+  - `Mods/LocalExile-Mods/mods/necropolis/Server/NecropolisMorgueUI.Bridge.cs`：`PushMorgueStateAsync` 的 `_service.ComputePreview` 单测 ≥30ms 输出 `[necropolis-perf] ComputePreview ...`。
+  - 提交 `maoniufei/LocalExile-Mods` 的 `zh-cn/necropolis`：`34e1461`（已推送 fork）。LocalExile 记录随后提交。
+- 验证：`dotnet build 'Mods\LocalExile-Mods\mods\necropolis\Server\necropolis.csproj' -c Release -p:LocalExileRoot=E:\LocalExile\` 0 warning / 0 error；13:33 重启并登录，`[necropolis-perf]` 已在藏身处入口实际输出新日志。**13:27:36 的 313ms 消息类型尚未取到；根因优化仍未实现。** 前面 13:17 的 server build/test（Core 572、Data 49、Gateway 73 passed/1 skipped）仍适用于那批 Gateway 诊断；最新 necropolis 诊断未改 Gateway。
+- 风险与回退：仅日志/Stopwatch，不改业务逻辑。回退 necropolis 两个文件/`34e1461` 即可；Gateway 的 13:23 load-events 和 13:15 load-parts 保留。若 `necropolis-perf` 指出 `MorgueRequestState` / `MorgueEstimateCraftResult`，下一步查 `PushMorgueStateAsync`/`ComputePreview`；若是 `ClientHandshake`，查 54ms 的 handshake 固定成本。
+- 相关：13:25 条目的 load-events；13:15 的 load-parts；12:55 的 Settlers 诊断。
