@@ -1242,12 +1242,14 @@ public static class GameEvents
 
     public static async Task RunAreaGenerated(Player player)
     {
-        foreach (var (owner, run) in AreaGenerated.Subscribers(player)) await GameEventOwners.Guard(owner, nameof(AreaGenerated), () => run(player));
+        foreach (var (owner, run) in AreaGenerated.Subscribers(player))
+            await TimedSubscriber(nameof(AreaGenerated), owner, () => run(player));
     }
 
     public static async Task RunPlayerEntered(Player player)
     {
-        foreach (var (owner, run) in PlayerEntered.Subscribers(player)) await GameEventOwners.Guard(owner, nameof(PlayerEntered), () => run(player));
+        foreach (var (owner, run) in PlayerEntered.Subscribers(player))
+            await TimedSubscriber(nameof(PlayerEntered), owner, () => run(player));
     }
 
     public static readonly GameEvent<Func<Player, double, bool>> PreventDeferredDeath = new();
@@ -1276,7 +1278,16 @@ public static class GameEvents
 
     public static async Task RunAreaPopulated(AreaPopulated area)
     {
-        foreach (var (owner, run) in AreaPopulated.Subscribers(area.Player)) await GameEventOwners.Guard(owner, nameof(AreaPopulated), () => run(area));
+        foreach (var (owner, run) in AreaPopulated.Subscribers(area.Player))
+            await TimedSubscriber(nameof(AreaPopulated), owner, () => run(area));
+    }
+
+    static async Task TimedSubscriber(string eventName, string owner, Func<Task> run)
+    {
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        await GameEventOwners.Guard(owner, eventName, run);
+        double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        if (ms >= 5) Console.WriteLine($"[load-events] {eventName} {owner} {ms:0} ms");
     }
 
     public static async Task RunLocalGateUsed(Player player)
@@ -3069,7 +3080,7 @@ public static class GameEvents
     {
         if (!ClientReady.Any) return;
         foreach (var (owner, run) in ClientReady.Subscribers(player))
-            await GameEventOwners.Guard(owner, nameof(ClientReady), () => run(player));
+            await TimedSubscriber(nameof(ClientReady), owner, () => run(player));
     }
 
     /// <summary>True when a subscriber consumed the client message.</summary>
