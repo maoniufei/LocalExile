@@ -739,18 +739,28 @@ public static class OperationsSubsystem
             double accum = 0;
             return async (player, dt) =>
             {
-                accum += dt;
-                if (accum < 1.0) return;
-                double step = accum;
-                accum = 0;
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                try
+                {
+                    accum += dt;
+                    if (accum < 1.0) return;
+                    double step = accum;
+                    accum = 0;
 
-                var (account, league) = VillageStore.ScopeOf(player);
-                bool hasDisenchantItems = Host.HasSharedInventoryItems(account, league, PlayerInventories.KalguurDisenchanting)
-                    || ItemsOf(player).Items(PlayerInventories.KalguurDisenchanting).Count > 0;
-                if (!Host.HasActiveWork(account, league) && !hasDisenchantItems)
-                    return;
+                    var (account, league) = VillageStore.ScopeOf(player);
+                    bool hasDisenchantItems = Host.HasSharedInventoryItems(account, league, PlayerInventories.KalguurDisenchanting)
+                        || ItemsOf(player).Items(PlayerInventories.KalguurDisenchanting).Count > 0;
+                    if (!Host.HasActiveWork(account, league) && !hasDisenchantItems)
+                        return;
 
-                await TickOperationsAsync(player, step);
+                    await TickOperationsAsync(player, step);
+                }
+                finally
+                {
+                    double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                    if (ms >= 25)
+                        Console.WriteLine($"[Settlers] Operations AreaTick took {ms:0} ms (dt {dt:0.000}, in {player.Layout.Id})");
+                }
             };
         });
     }
@@ -840,17 +850,34 @@ public static class OperationsSubsystem
     public static async Task TickOperationsAsync(Player player, double elapsedSeconds)
     {
         var (account, league) = VillageStore.ScopeOf(player);
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
         if (Host.UsesAuthoritativeClock)
             Host.SimulateToNow(account, league);
         else if (elapsedSeconds <= 0)
             return;
+        long simulated = System.Diagnostics.Stopwatch.GetTimestamp();
 
         bool changed = false;
-        changed |= await Shipping.TickAsync(player, elapsedSeconds);
-        changed |= await Mapping.TickAsync(player, elapsedSeconds);
-        changed |= await Disenchanting.TickAsync(player, elapsedSeconds);
+        bool shippingChanged = await Shipping.TickAsync(player, elapsedSeconds);
+        changed |= shippingChanged;
+        long shipped = System.Diagnostics.Stopwatch.GetTimestamp();
+        bool mappingChanged = await Mapping.TickAsync(player, elapsedSeconds);
+        changed |= mappingChanged;
+        long mapped = System.Diagnostics.Stopwatch.GetTimestamp();
+        bool disenchantChanged = await Disenchanting.TickAsync(player, elapsedSeconds);
+        changed |= disenchantChanged;
+        long disenchanted = System.Diagnostics.Stopwatch.GetTimestamp();
         // VillageRules remains attached while the player is away from Kingsmarch.
         if (changed) await Host.SyncFullVillageStateAsync(player);
+        long ended = System.Diagnostics.Stopwatch.GetTimestamp();
+        double total = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        if (total >= 25)
+            Console.WriteLine($"[Settlers] TickOperations {total:0} ms in {player.Layout.Id} (elapsed {elapsedSeconds:0.000}): " +
+                $"simulate {Ms(started, simulated):0}, shipping {Ms(simulated, shipped):0}{(shippingChanged ? "*" : "")}, " +
+                $"mapping {Ms(shipped, mapped):0}{(mappingChanged ? "*" : "")}, disenchant {Ms(mapped, disenchanted):0}{(disenchantChanged ? "*" : "")}, " +
+                $"sync {Ms(disenchanted, ended):0}");
+
+        static double Ms(long from, long to) => (to - from) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
     }
 
     public static bool IsVillageArea(Player player)
