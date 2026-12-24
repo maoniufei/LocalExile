@@ -347,10 +347,11 @@ public sealed class GameArea(ulong seed) : IHasComponents
             Systems.Run(this, AreaPhase.Input, AreaPhase.Input);
             long t3 = Stopwatch.GetTimestamp();
             Timers.Update(frame);
+            long t3b = Stopwatch.GetTimestamp();
             Events.Drain();
             long t4 = Stopwatch.GetTimestamp();
             Systems.Run(this, AreaPhase.Timers);
-            LastStepParts = $"deferred {Ms(start, t1):0}, commands {Ms(t1, t2):0}, input systems {Ms(t2, t3):0}, timers {Ms(t3, t4):0}, systems {Ms(t4, Stopwatch.GetTimestamp()):0}";
+            LastStepParts = $"deferred {Ms(start, t1):0}, commands {Ms(t1, t2):0}, input systems {Ms(t2, t3):0}, timers {Ms(t3, t3b):0}, events {Ms(t3b, t4):0}, systems {Ms(t4, Stopwatch.GetTimestamp()):0}";
         }
         finally
         {

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 /// <summary>
 /// Something that ends at a frame, and may tick every <see cref="Interval"/> frames until then: a buff's duration, a
 /// cooldown, a "recently" window, a burn's damage ticks. Frames, not seconds: an area's frames stop while it is paused or
@@ -193,6 +195,7 @@ public sealed class AreaTimers
                 Action<AreaTimer>? onEnd = null;
                 Action<AreaTimer>? onTick = null;
                 bool ended = false;
+                object? timerSource = null;
                 lock (gate)
                 {
                     if (!queue.TryPeek(out timer!, out var at) || at.Due > frame) break;
@@ -208,6 +211,7 @@ public sealed class AreaTimers
                     if (timer.NextDue() != timer.Due) { EnqueueLocked(timer); continue; }
                     if (timer.Due >= timer.EndFrame)
                     {
+                        timerSource = timer.Source;
                         RetireLocked(timer);
                         onEnd = timer.TryComplete();
                         ended = true;
@@ -215,22 +219,34 @@ public sealed class AreaTimers
                     else
                     {
                         timer.Ticked();
+                        timerSource = timer.Source;
                         onTick = timer.OnTick;
                     }
                 }
                 if (ended)
                 {
-                    onEnd?.Invoke(timer);
+                    long started = Stopwatch.GetTimestamp();
+                    try { onEnd?.Invoke(timer); }
+                    finally
+                    {
+                        double ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                        if (ms >= 10)
+                            Console.WriteLine($"[area] timer end {timerSource?.GetType().Name ?? "?"} took {ms:0} ms");
+                    }
                     continue;
                 }
                 if (onTick is not null)
                 {
+                    long started = Stopwatch.GetTimestamp();
                     try { onTick(timer); }
                     catch
                     {
                         lock (gate) RetireLocked(timer);
                         throw;
                     }
+                    double ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                    if (ms >= 10)
+                        Console.WriteLine($"[area] timer tick {timerSource?.GetType().Name ?? "?"} took {ms:0} ms (interval {timer.Interval})");
                 }
                 lock (gate)
                 {
