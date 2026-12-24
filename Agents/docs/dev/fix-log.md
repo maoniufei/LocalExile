@@ -300,3 +300,22 @@
 - 验证：`dotnet build GameServer.slnx -c Release` 0 warning / 0 error；Core 572、Data 49、Gateway 73 passed / 1 skipped；`live.ps1 -Release` 重启成功（12:53），客户端已登录到藏身处；`[latency-totals]` 12:54:47 正常出现。**新子阶段日志未等到下一次卡顿，根因修复尚未实现**。
 - 风险与回退：仅诊断计时与 25ms 阈值日志，不改逻辑；回退 `442ac1ebc` 即可（保留更早的 483f67020 计时诊断）。
 - 相关：前一条 11:50（timers 284ms / DoT 339ms）与 2026-12-23 19:43 stats 615ms；本轮 `[events] Settlers AreaTick` 227ms 是首个能直接对应卡顿帧的具体业务回调。
+
+
+## 2026-12-24 13:15 刚进入地图再次卡顿：13:05 的 323ms 0x007d 入口工作；加 load-parts 分段
+
+- 现象：装好 Settlers 子阶段诊断并重启后，用户 13:15 发图反馈“刚进入地图出现卡顿”。该次不是 12:39 的 `Settlers AreaTick 227ms` 重现：日志在 13:05:56–57 记录的是另一段 **进入地图的入口处理**。
+- 先查记录：上一条 12:55（Settlers AreaTick 227ms），以及 11:50（MapWorldsSiege `0x007d` 646ms / placed 425ms / DoT 339ms）。本轮通过刚加的 Settlers 分段计时确认该次没有输出的 `[Settlers] TickOperations` / `[Settlers] Operations AreaTick`；13:05:38.560 的 `[events] Settlers AreaTick 51ms` 发生在进图之前的藏身处（地图入口慢帧是 .332 → .002），不是这次的 323ms。
+- 证据（`E:\LocalExile\logs\live-gateway.log`，13:05）：
+  - 13:05:54.332 `slow frame 20470: settle 313 ms, ... area 0 ms`；13:05:54.475 `[area] MapWorldsOvergrownShrine: 12 game system(s)`；客户端 13:05:54 开始 Generates MapWorldsOvergrownShrine；13:05:59 记录 `[LOADING SCREEN] Duration = 4.82961 seconds`。
+  - 13:05:56.659 `<= 0x007d area generated: tileHash=0xa79966bf ...`；13:05:56.680 `=> 0x0018 You have entered MapWorldsOvergrownShrine`。
+  - 13:05:56.790 `entry: 674 monsters (1 created now, 673 when a player comes near)`；13:05:56.892 `area ... monsters: created 674 ... planned on arrival in 11 ms, placed in 167 ms`；其中 13:05:56.891 `[events] Abyss AreaPopulated took 58 ms`。**这次 167ms 的 placed 不是 spawn 674 只怪物（只 now 建了 1 只），主要是 RunAreaPopulated 的模块回调**（已知 Abyss 58ms，其余合计约 109ms）。
+  - 13:05:56.983 `slow handler: 0x007d took 323 ms (ticks answered meanwhile)`；同一时刻 `[load] ... 2.28 s from connect to the client's "area generated", then 323 ms of server entry work`。
+  - 13:05:57.002 `slow frame 69: input 341 ms ...`；即 323ms 入口工作挡住了下一次输入轮询。之后未出现 200ms+ 的慢帧；13:10:07 的 111ms DoT 与 13:11:02 的 84ms stats 是更晚的事件。
+  - 说明：慢帧发生在客户端仍在 loading 期间（13:05:54–59），但 `input 341ms` 与 network 曲线上的多色尖峰时间一致；不能把 13:05 的这次归给 Settlers tick。12:39 的 Settlers 227ms 那次是真实存在的另一个 stall，其子阶段仍待同条件重现。
+- 本轮处理（诊断，未修根因）：
+  - `Modules/Core/Game/Player/Messages.cs` 的 `InstanceProtocol.AreaGeneratedId`/`0x007d` 第一玩家入口分支新增 `[load-parts]`：用 `Stopwatch` 对 `pre`、`send-player`、`player-entered-area`、`visit/audio`、`model`、`frames/grace`、`populate`、`remaining/ground`、`weapon/npcs/stash`、`pushout/reply`、`fixtures`、`add-player`、`run-player-entered`、`client-ready` 逐项计时，整个入口 ≥50ms 时一次输出。其他逻辑未改。
+  - 提交 `d0cc88cf3`。已在 13:17 重启并登录（13:18:46）取得第一份示例：`HideoutBlankAbyss 370 ms: send-player=193, run-player-entered=120, weapon/npcs/stash=20, fixtures=16, client-ready=11, ...`（其余 ≤2）。这说明入口成本的两大段可能是 `SendPlayer` 与 `RunPlayerEntered` 事件，仍需下一次地图入口的 `load-parts` 确认地图数值。
+- 验证：`dotnet build GameServer.slnx -c Release` 0 warning / 0 error；Core 572、Data 49、Gateway 73 passed / 1 skipped；`live.ps1 -Release` 重启成功（13:18），`[load-parts]` 已在藏身处入口实测输出；用户已在游戏中。**13:05 地图入口 `load-parts` 尚未取得**，根因优化尚未实现。
+- 风险与回退：仅增加 Stopwatch 和一次性日志（≥50ms 才输出），无逻辑变化；回退 `d0cc88cf3` 即可。Settlers 的 442ac1ebc 诊断保留，等 12:39 类问题再现。
+- 相关：上一条 12:55 的 `Settlers AreaTick 227ms`；上上条 11:50 的 `0x007d 646ms` / `monster damage over time 339ms`。当前优先看地图入口 `[load-parts]` 的 `send-player` / `populate` / `run-player-entered` 是否复现 13:05 的 323ms 组成。
