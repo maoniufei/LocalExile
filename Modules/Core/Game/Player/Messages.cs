@@ -1454,6 +1454,15 @@ public static partial class Game
                 }
                 if (!player.Connection.PlayerSent)
                 {
+                    long entryStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+                    long entryLast = entryStarted;
+                    var entryParts = new List<string>();
+                    void EntryMark(string name)
+                    {
+                        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                        entryParts.Add($"{name}={System.Diagnostics.Stopwatch.GetElapsedTime(entryLast, now).TotalMilliseconds:0}");
+                        entryLast = now;
+                    }
                     // The first player whose client is ready generates the area (its monsters and objects, once); every
                     // player then enters it.
                     bool generates = !player.Area.Generated;
@@ -1482,8 +1491,11 @@ public static partial class Game
                     // An area with a Trial of Ascendancy gives the Lord's Labyrinth quest, before the player object carries the flags.
                     if (LabyrinthTrials.For(player.Layout.Id) is not null && !player.Character.HasQuestFlag(Quests.LabyrinthQuestReceived))
                         await SetQuestFlags(player, [Quests.LabyrinthQuestReceived]);
+                    EntryMark("pre");
                     await SendPlayer(player);
+                    EntryMark("send-player");
                     await PlayerEnteredArea(player);
+                    EntryMark("player-entered-area");
                     // Record the area visit after 0x2bb PlayerObject is sent: the client's CharacterAudioController
                     // (0x140108c80) snapshots the 0x2bb quest flags as its baseline, so the new area's StartQuestFlags
                     // (Visited-*) must transition 0 -> 1 in a subsequent 0x2bc update for Enter* character voice lines
@@ -1496,9 +1508,11 @@ public static partial class Game
                     if (newlyVisited && CharacterAudioCatalog.Default.FirstEntryFor(player.Layout.Id) is { } firstEntry)
                         await Send(player, InstanceNpcs.TextAudio(0, firstEntry.NpcRow, firstEntry.TextAudioRow),
                             $"0x01c7 first-entry NPC audio for {player.Layout.Id} (npc {firstEntry.NpcRow}, line {firstEntry.TextAudioRow})");
+                    EntryMark("visit/audio");
                     // The equipment again (S→C 0x02bc), as after an equip: the player object's own list does not set how a
                     // two-handed weapon is held, the update does (live 2026-10-22: it was held one-handed after every load).
                     await SendModel(player, Looks(player, ItemsOf(player)), "entering");
+                    EntryMark("model");
                     // The world runs from here: the client shows the player and its area only once the frames start
                     // (S→C 0x2b8 first), so they start before the monsters are placed, which may take a moment, and the
                     // monsters come in while the player already stands there, as a summon or a pack spawned in a fight.
@@ -1517,19 +1531,24 @@ public static partial class Game
                     // The Grace Period covers the whole entry: it starts once the player object exists and before the
                     // monsters are spawned (Agents/docs/protocol/11-skills.md, "Grace Period on combat-area entry").
                     await StartGracePeriod(player);
+                    EntryMark("frames/grace");
                     await PopulateArea(player);
+                    EntryMark("populate");
                     // The map overlay's "X monsters remain" (S→C 0x1a0), once the whole area is placed and long after S→C
                     // 0x21 activated it (SendPlayer, above): a new instance's byte is 0xff, so without this the line
                     // reads "More than 50 monsters remain" everywhere (InstanceProtocol.MonstersRemaining).
                     await SendRemainingMonsters(player, force: true);
                     await SendGroundItems(player, generates);
+                    EntryMark("remaining/ground");
                     await PlaceStartWeapon(player);
                     await SpawnTownNpcs(player);
                     if (generates) await SpawnTownStash(player);
+                    EntryMark("weapon/npcs/stash");
                     // All stationary objects must exist before validating the arrival cell; PushOutOfCollision
                     // reanchors EntryProtection atomically inside the walk lock before any frame tick can run.
                     await PushOutOfCollision(player, tell: true);
                     await player.Commands!.Reply($"Area generated at Seed: {player.Seed}");
+                    EntryMark("pushout/reply");
                     if (tileHashMismatch && player.Commands is { } desyncCommands)
                         await desyncCommands.Reply($"Warning: client terrain hash differs from server generation (client {clientTileHash}, server {serverTileHash}); area layout may be desynchronised.");
                     // A prepared layout such as a Delve mine can be generated for just this seed.
@@ -1538,11 +1557,18 @@ public static partial class Game
                     if (generates) await GameEvents.RunAreaGenerated(player);
                     if (generates) player.Area.GeneratedBy = null;
                     await EnterAreaFixtures(player);
+                    EntryMark("fixtures");
                     player.Instance.AddPlayer(player);
+                    EntryMark("add-player");
                     await GameEvents.RunPlayerEntered(player);
+                    EntryMark("run-player-entered");
                     _ = player.RampageWorld;
                     if (player.OwnedCombatState is RampageWorld world) EnsureRampageWorker(player, world);
                     if (!player.Closed && !player.LeavingArea) await GameEvents.RunClientReady(player);
+                    EntryMark("client-ready");
+                    double entryMs = System.Diagnostics.Stopwatch.GetElapsedTime(entryStarted).TotalMilliseconds;
+                    if (entryMs >= 50)
+                        Console.WriteLine($"[load-parts] {player.Connection.Remote} {player.Layout.Id} {entryMs:0} ms: {string.Join(", ", entryParts)}");
                 }
             }
             else if (id == InstanceProtocol.ClientLoadedId)
