@@ -338,3 +338,20 @@
   - **未实机逐一复验**：关闭旧构建后未重启，新构建下没有各联盟事件的实机截图/路径验证。现有证据为数据库表/旧源码审计、82 条定向断言、Build/Check/Install 与哈希。下次需在 Abyss/Delirium/Expedition/Legion/Incursion/Labyrinth/Ritual 实机确认一个事件一个标签、完成后消失，并回归 Blight/Heist/Harvest。
 - 风险与回退：单事件槽按原生 `MinimapIcons` 列表顺序取第一个通过过滤的锚点，同一图若同时有多个同类独立事件（如两个独立 Abyss）只留第一个代表；Ritual/Shrine/Strongbox/Altar/MapOre 等不折叠；Heist 仍靠宽表识别但受槽约束只一条；Altar/Shrine 保留宽表（可显示多个真实祭坛/神龛）；未实现的联盟（Bestiary/Metamorph/Sanctum/Ancestral 等）未扩展。目标层现在与图标层共用白名单，因此被排除的 Expedition 残迹/宝箱等也不会再作为路径目标标签（目标图标开启时同样不再出现）。回退 `.replaced\e52f563a2d1940a79da60e63fa2f99d9` 的旧 Client/Server DLL，或 revert 用户仓库提交 `09d3de1ccd5e2ac0697f9584dd8d0a68ba9eca90`。
 - 相关：用户仓库 `maoniufei/filthy-cheater-mod` 分支 `feat/maphack-zh-improvements` 提交 `09d3de1ccd5e2ac0697f9584dd8d0a68ba9eca90`，`git ls-remote` 远端 HEAD 已核对；未向上游推送、未建 PR/tag/Release。前序 Blight `7e3abff`、Heist `bb36cfd`、Harvest `b5ee8f0` 均包含在本版；`Mods/localization-zh/README.md` 同日小节。
+
+
+## 2026-12-24 13:25 13:23 进图 244ms load-parts 与 per-owner load-events 诊断
+
+- 现象：用户 13:23 再次发图“出现了”。这一次拿到了地图入口的 `[load-parts]`（上一轮 13:15 刚加入）。
+- 先查记录：接续 13:15 条目（13:05 `0x007d` 323ms），确认该次仍未出现 `[Settlers] TickOperations`；12:39 的 Settlers 227ms 是另一条线，没有被本轮数据复查。
+- 证据（`E:\LocalExile\logs\live-gateway.log`，13:23:14）：
+  - `13:23:14.907 [load-parts] ... MapWorldsOvergrownShrine 244 ms: pre=0, send-player=43, player-entered-area=0, visit/audio=0, model=0, frames/grace=1, populate=128, remaining/ground=1, weapon/npcs/stash=1, pushout/reply=0, fixtures=18, add-player=0, run-player-entered=42, client-ready=11`。
+  - `13:23:14.907 slow handler: 0x007d took 244 ms`；`13:23:14.929 slow frame 16: input 265 ms ...`（gc pause 16 ms）。
+  - 13:23:14.773 `entry: 616 monsters (1 created now, 615 when a player comes near)`；13:23:14.835 `created 616 ... planned on arrival in 10 ms, placed in 117 ms`。因此这次 117ms 的 placed 主要不是怪物创建，`populate=128` 的大头仍是 `RunAreaPopulated` 的模块回调。`[events] Ritual AreaPopulated took 38 ms` 是其中一项（其余没有单项 ≥30ms，但合计约 79ms）。
+  - 次一级是 `run-player-entered=42`、`send-player=43`、`fixtures=18`、`client-ready=11`。13:05 的 map 入口为 323ms（其中 populate=167），13:23 为 244ms（populate=128）；二者同一类入口开销，随地图模块/Boss/布局变化。
+- 本轮处理（诊断，未修根因）：
+  - `src/GameServer.Gateway/Modding/GameEvents.cs`：新增 `TimedSubscriber`，对 `RunAreaGenerated`、`RunPlayerEntered`、`RunAreaPopulated`、`RunClientReady` 的每个 owner 单独计时，≥5ms 输出 `[load-events] {Event} {Owner} {ms} ms`；原有 `[events]` ≥30ms 日志保持不变。提交 `bd2040140`。
+  - 13:25 重启后藏身处示例：`PlayerEntered Betrayal 25ms`、`Settlers 17ms`、`QuestObjects 14ms`、`Mercenary 10ms`、`ClientReady necropolis 14ms`、`AreaGenerated HideoutEditing 9ms`；`load-parts HideoutBlankAbyss 377ms: send-player=190, run-player-entered=115, weapon/npcs/stash=25, fixtures=20, client-ready=19`。可见入口成本不是单一模块，藏身处主要是 `SendPlayer` 与玩家进入事件；地图需下一次 `load-events` 确认。
+- 验证：`dotnet build GameServer.slnx -c Release` 0 warning / 0 error；Core 572、Data 49、Gateway 73 passed / 1 skipped；重启 13:25 成功、客户端在游戏中；`[load-events]` 藏身处样例已输出（见上）。**地图 load-events 尚未取得；优化尚未实现**。
+- 风险与回退：只加逐 owner 计时和 ≥5ms 日志，不改逻辑；回退 `bd2040140` 即可。`loaded`/`load-parts` 的 244ms 与 13:05 的 323ms 都是入口路径，尚未修复。
+- 相关：13:15 条目的 `[load-parts]`；13:23 的 244ms 说明入口成本可按 `send-player` / `populate` / `run-player-entered` 继续拆分。
