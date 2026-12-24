@@ -151,3 +151,15 @@
 - 本地整合验证：`local/integrated-fixes` 同步后 `dotnet build GameServer.slnx -c Release` 0 warnings / 0 errors；Data 49 passed、Core 572 passed、Gateway 73 passed / 1 skipped（`analysis/local-integrated-review-build.log`、`analysis/local-integrated-GameServer.*.Tests.log`）。
 - 风险与回退：新的固定去重表每个区域增加约 20KB 托管内存；只读 legacy 查找的键上限为 1024 个不同键，之后回退全量比较保证正确性；owned 写入仍即时 `version++`，legacy 写入仍在下一次读/`Version` 观察。回退：本地 `7b30e5f0f`，PR 回退 `1377ee826`（或 revert `ac5aa3c53`）。
 - 相关：LocalExile/LocalExile PR #2532、review `6478716103`；同分支既有 Grand Arena 实机证据未改逻辑，本次没有新的实机运行。
+
+## 2026-12-24 09:31 PR #2571 Round 2 审查修复：货币源拒绝偷取物品与全零选择器，独立校验库存 ID
+
+- 现象：PR #2571 Round 2 审查（review `6484740976`，审查头 `a8818ca07`）指出 `FindWorldObjectCurrencySource` 仍接受 `Stolen`（Heist 违禁品）堆叠；且 `0x74`（`InventoryId=42, ItemId=0`）或 `0x79`（`TypeHash=0`）的全零/残缺选择器可绕过所有匹配条件，让任意库存中的任意货币被接受。
+- 先查记录：复核本文件 2026-12-24 02:10 的 PR #2571 审查修复条目与 `Mods/localization-zh/README.md`，确认这是同一钩子上一轮加固后的新增边界，非历史修复丢失或回归。
+- 证据/根因：`WorldObjectCurrency.Find` 的原版背包查找有 `!i.Item.Stolen`，但 `FindWorldObjectCurrencySource` 的源校验没有 `item.Stolen`；原条件把 `source.InventoryId != context.InventoryId` 放在 `context.ItemId != 0 && (...)` 内，导致无 `ItemId` 时库存不校验；同时没有任何条件拒绝 `CurrencyTypeHash == 0 && ItemId == 0` 的请求，mod 可借空选择器让任意 `Stack` 通过。
+- 修复：`GameEvents.FindWorldObjectCurrencySource` 开头在 `context.CurrencyTypeHash == 0 && context.ItemId == 0` 时直接 `return null`；校验条件新增 `item.Stolen` 拒绝，并在失败日志里写明必须提供 requested **non-stolen** stack；把库存匹配改为独立的 `context.InventoryId != 0 && source.InventoryId != context.InventoryId`，把物品匹配改为独立的 `context.ItemId != 0 && source.Stack.Id != context.ItemId`；保留货币类型哈希、`StackSize > 0`、非空 `Stack`/`Item`/`Consume` 校验。
+- 修复提交：PR 分支 `feat/owlstorage-currency-source` `29a7d305f`（在其上为 rebase 后的 `518ecafa3`；当前 base `dea1ac23d`，含已合并的 #2532）；本地整合分支 `dccf004c5`（cherry-pick）。
+- 验证：PR 最终头 `dotnet build GameServer.slnx -c Release` 0 warnings / 0 errors；Data 49、Core 571 passed / 1 skipped、Gateway 72 passed / 2 skipped（`analysis/pr2571-r2-build.log`、`analysis/pr2571-r2-GameServer.*.Tests.log`）。临时本地 Gateway 探针（未提交）**4/4**：抛异常/空字段/零堆叠/错误哈希/`Stolen` 源均被跳过并落到后续有效源；精确 `ItemId+InventoryId` 校验；`ItemId=0` 时库存不匹配仍被拒；`TypeHash=0,ItemId=0` 不调用订阅者并返回 null；`Consume`/`notify` 异常隔离。`docs scan` 无发现、`pr_warnings` 无警告、`git diff --check` 干净；离线 `mod-compat` 9 个固定发布包 0 missing。未做实机验证（本改动只收紧钩子字段校验）。
+- 本地整合验证：`local/integrated-fixes` cherry-pick 后 `dotnet build GameServer.slnx -c Release` 0 warnings / 0 errors；Data 49 passed、Core 572 passed、Gateway 73 passed / 1 skipped（`analysis/local-integrated-r2-build.log`、`analysis/local-integrated-r2-GameServer.*.Tests.log`）。
+- 风险与回退：`WorldObjectCurrencySources` 不再接受偷取堆叠、全零选择器或库存不匹配的返回源；正常精确点击与重复使用路径不变。若需回退，PR revert `29a7d305f`（本地 revert `dccf004c5`）；不要回退上一轮 `518ecafa3`/`b65dc0e04` 的锁与 Guard 修复。
+- 相关：LocalExile/LocalExile PR #2571、review `6484740976`；Round 1 review `6479054702`；上一节 2026-12-24 02:10 的 PR #2571 记录。
