@@ -278,3 +278,25 @@
   - **未实机复验**：为安装关闭游戏后未重启；需要在未完成的古灵庄园事件旁再截图确认标签出现。现有证据为 12:45–12:48 网关/客户端日志、用户截图、数据库图标行与 LogicCheck 断言；新构建下没有实机 Harvest 截图。若同一事件同时存在可见的 `HarvestPortal` 与 `HarvestOshabiBoss`，可能各显示一个「古灵庄园」标签（未验证二者并存场景）。
 - 风险与回退：仅新增一个精确 HarvestPortal 锚点；不会恢复对 Harvest 环境子图标的宽泛匹配，Blight/Heist 修复不变。回退 `.replaced\5c88cd0e8883401a8ed6fa6954b70736` 的旧 Client/Server DLL（仍含前两轮修复但不显示普通 HarvestPortal 标签），或 revert 用户仓库提交 `b5ee8f0860b8e02b3897b50db8d8daa468efe4e0`。
 - 相关：用户仓库 `maoniufei/filthy-cheater-mod` 分支 `feat/maphack-zh-improvements` 提交 `b5ee8f0860b8e02b3897b50db8d8daa468efe4e0`，`git ls-remote` 已核对远端 HEAD=本地 HEAD；未向上游推送、未建 PR/tag/Release。相关历史 `7daf828`（Harvest 精确收窄）、`7e3abff`（Blight）、`bb36cfd`（Heist）；`Mods/localization-zh/README.md` 同日小节。
+
+
+## 2026-12-24 12:55 进图后 periodic network 波动进一步定位到 Settlers AreaTick 227ms（子阶段待确认）
+
+- 现象：用户 12:48 仍反馈“还是进图后过一会就出现了这个波动”，并附上 frame 17ms/60fps 的图表，有一段多色曲线同时升高。12:36 进入 MapWorldsShrine 后约 3 分钟再次出现卡顿。
+- 先查记录：上一条 2026-12-24 11:50 记录了 11:48 进图时 `0x007d` 646ms / placed 425ms / 首次 Poison DoT 339ms / StepPlayerStats 84ms，以及 11:54:29 的 timers 284ms；本轮读取到了上一轮新增的 `ModuleLifetime` timer 与 [events] 日志。此前 2026-12-23 19:43 的 stats 615ms 是另外一段。
+- 新证据（`E:\LocalExile\logs\archive\20261224-125300\live-gateway.log`，原 `live-gateway.log` 在 12:53 重启时归档；时间 12:39:00.983）：
+  - `[area] timer tick ModuleLifetime took 228 ms (interval 1)`。
+  - 同一时刻 `[events] Settlers AreaTick took 227 ms`；`[frames] slow frame 5489: ... area 229 ms (its step 229: deferred 0, commands 0, input systems 0, timers 228, events 0, systems 1) ... gc pause 0 ms`。
+  - 前一行附近 12:39:00.755 有 `=> 0x01a9 monster ... enters the area's wake zone` 等一串世界更新，随后 12:39:00.983 在 AreaTick 完成后马上输出 `0x02c9 ruleset 0xa0 MapMobsSnapshot` 与 `0x02c9[0x04] full village state`；这与 227ms 的卡顿同一帧。
+  - 12:36:00.127 `Settlers: Settlers MapOres: none in MapWorldsShrine (no ore room in the level)`：该地图没有 MapOre 房间，Settlers 的 AreaTick 剩余活跃订阅者主要是 `IOperationsHost.cs` 的约 1 秒一次后台运营 tick（`TickOperationsAsync`，除非 village 无 active work/无分解物品）。
+  - 整轮还大量出现 `[area] timer tick ModuleLifetime took 10–19 ms (interval 1)`（8 秒内数十次）——它们是**同一个 per-frame PlayerUpdates/AreaTick 外层**反复超 10ms 的累积；>30ms 时仅 12:39:00.983 的 `Settlers AreaTick` 227ms 一条（12:35 另有 necropolis/expandedcurrencies 等 50–60ms 的规则设置事件，但没有同帧慢帧）。
+  - `[latency-totals]` 在新运行已出现 12:54:47（gc-pause / stat-builds / bytes-out 等）。
+- 当前根因判断：**待验证**。证据直接指向 `Settlers` 的 `GameEvents.AreaTick` 订阅者占用了 227ms 的主线程时间；MapWorldsShrine 无 map ore，因此优先怀疑 `IOperationsHost.cs` 的 `TickOperationsAsync`（`Host.SimulateToNow` / Shipping / Mapping / Disenchanting / `SyncFullVillageStateAsync` 中某段），但尚未拿到子阶段数据。`ModuleLifetime` 只是 per-frame area tick 的外层 timer 来源，不是独立业务逻辑；不能把它当根因名称。
+- 本轮处理（诊断，未修根因）：
+  - `Modules/Core/Content/Settlers/Operations/IOperationsHost.cs`：AreaTick 外层 Total 计时，≥25ms 输出 `[Settlers] Operations AreaTick took ... (dt, in area)`。
+  - 同一文件 `TickOperationsAsync`：`Host.SimulateToNow`、`Shipping.TickAsync`、`Mapping.TickAsync`、`Disenchanting.TickAsync`、`SyncFullVillageStateAsync` 分别计时；总 ≥25ms 输出 `[Settlers] TickOperations N ms in Area (elapsed ...): simulate …, shipping …*, mapping …*, disenchant …*, sync …`（星号表示 changed；星号只附在后三项 change 标志上）。
+  - `Modules/Core/Content/Settlers/MapOres/SettlersMapOres.cs`：MapOres 的 AreaTick 包装计时，≥25ms 输出 `[Settlers] MapOres AreaTick took ...`。
+  - 重启并继续带 `Game_TRACE=lag,latency`；提交 `442ac1ebc`。
+- 验证：`dotnet build GameServer.slnx -c Release` 0 warning / 0 error；Core 572、Data 49、Gateway 73 passed / 1 skipped；`live.ps1 -Release` 重启成功（12:53），客户端已登录到藏身处；`[latency-totals]` 12:54:47 正常出现。**新子阶段日志未等到下一次卡顿，根因修复尚未实现**。
+- 风险与回退：仅诊断计时与 25ms 阈值日志，不改逻辑；回退 `442ac1ebc` 即可（保留更早的 483f67020 计时诊断）。
+- 相关：前一条 11:50（timers 284ms / DoT 339ms）与 2026-12-23 19:43 stats 615ms；本轮 `[events] Settlers AreaTick` 227ms 是首个能直接对应卡顿帧的具体业务回调。
