@@ -54,7 +54,17 @@ public static class SettlersMapOres
         GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.OnPlayerLeaving(player));
         GameEvents.AreaTick.Add(id, start =>
             !InTown(start) && HideoutCatalog.ByArea(start.Layout.Hash) is null
-                ? (player, seconds) => encounter.Tick(player, seconds)
+                ? async (player, seconds) =>
+                {
+                    long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                    try { await encounter.Tick(player, seconds); }
+                    finally
+                    {
+                        double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                        if (ms >= 25)
+                            Console.WriteLine($"[Settlers] MapOres AreaTick took {ms:0} ms (in {player.Layout.Id})");
+                    }
+                }
                 : null);
 
         // Object clicks, warcry chest opens, kills, drops, stats, damage shield.
