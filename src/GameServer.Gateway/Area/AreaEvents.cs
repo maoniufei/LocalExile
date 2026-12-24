@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 /// <summary>
 /// An area's events: a system raises one (a kill, a buff added, a condition that flipped) and every handler of its type
 /// runs, in their order, the same frame. Events wait in a queue and are delivered after the system that raised them
@@ -34,7 +36,17 @@ public sealed class AreaEvents
         pending.Enqueue((typeof(T), () =>
         {
             foreach (var h in list.ToArray())
-                if (!h.Removed && h.Seq < cutoff) ((Action<T>)h.Run)(e);
+            {
+                if (h.Removed || h.Seq >= cutoff) continue;
+                long started = Stopwatch.GetTimestamp();
+                try { ((Action<T>)h.Run)(e); }
+                finally
+                {
+                    double ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                    if (ms >= 10)
+                        Console.WriteLine($"[area] event {typeof(T).Name} {h.Run.Method.DeclaringType?.Name}.{h.Run.Method.Name} took {ms:0} ms");
+                }
+            }
         }));
     }
 
@@ -44,12 +56,15 @@ public sealed class AreaEvents
         // A nested drain would jump ahead of the remaining handlers and reset the per-drain limit.
         if (draining) return 0;
         int n = 0;
+        long started = Stopwatch.GetTimestamp();
         draining = true;
         try
         {
             while (n < MaxPerDrain && pending.TryDequeue(out var item)) { item.Deliver(); n++; }
         }
         finally { draining = false; }
+        double ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        if (n > 0 && ms >= 20) Console.WriteLine($"[area] events drain {n} took {ms:0} ms");
         if (pending.Count > 0) Console.WriteLine($"[area] {pending.Count} events left for the next drain (over {MaxPerDrain} in one)");
         return n;
     }
