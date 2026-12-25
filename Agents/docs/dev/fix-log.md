@@ -591,3 +591,26 @@
 - 影响与不修改范围：当前仅一个标签误名，不影响路径、MapHack 隐藏或事件生命周期；本次未改 `MapHack.cs`/`MapIcons.cs`/mod.json/构建产物，也未安装新构建。不要把它归到更早的 `IsKnownNativePopupOpen` 隐藏窗口逻辑。
 - 将来修复方向（仅记录，未实施）：先加临时只读日志确认 `icon.IconId`、DisplayName 与 Grid 位置；若确为 `LabyrinthDoor`，用**原生 DisplayName 为升华试炼/Trial of Ascendancy 的上下文**把该对象定为 Trial 或保留规范「升华试炼」标签，普通迷宫门仍保持 Exit（避免把 13:58 修好的迷宫门标签再弄坏）；同时覆盖 `MapIcons.TryClassify`、`RefreshIcons` 与 `ResolveMinimapIconLabel`/`RefreshTargets`，确保 `TargetIcons` 开/关一致。需要新 selfcheck cases（升华试炼→升华试炼/试炼，普通 LabyrinthDoor→区域出口）和实机截图。
 - 相关：12/24 01:55、12/24 13:58 的 fix-log/README 条目；`MapIcons.ExactRules` 的 `LabyrinthDoor` 行；当前 MapHack 设置 `TargetIcons=false`。
+
+
+## 2026-12-25 14:20 修正：升华试炼入口是 EntrancePortal icon 28，不是 LabyrinthDoor；已按原生名修复
+
+- 现象/请求：用户 13:22 发图「升华试炼标签叫区域出口了」，要求先记录；14:07 要求「请修复」。
+- 更正上一条 13:22 分析的猜测：真正使用 `LabyrinthDoor` 的 13 个 `.ot` 都是实际门（Labyrinth 门/Heist·Betrayal 门等），不是升华试炼。确切根因证据来自游戏数据：
+  - `data/game-files.zip` 内 `metadata/questobjects/labyrinth/labyrinthtrialportal.ot`：`MinimapIcon { icon = 28 }`（map 侧的升华试炼 gate）；它的 plaque 同目录 `labyrinthtrialplaque.ot` 的 `icon = 19`。
+  - `data/client.db` `MinimapIcons`：`_row 28 = EntrancePortal`，`_row 19 = Labyrinth`，`_row 22 = LabyrinthDoor`。即试炼传送门使用通用 `EntrancePortal` 图标行；`MapIcons.Rules` 的 `("EntrancePortal", MapIconKind.Exit, "区域出口")` 把它固定标成区域出口。
+  - 运行时证据：`live-gateway.log` 13:21:33.713 在 `MapWorldsExcavation` 生成 area transition `0x2004`，`Type = Metadata/QuestObjects/Labyrinth/LabyrinthTrialPortal`、`Label = 124290671`（普通 AreaTransition 是 2642601211）；用户截图同一位置原生黑底「升华试炼」与 MapHack 的紫框「区域出口」并存。`MapHack.json` 仍 `TargetIcons=false`，所以截图标签来自地图图标层 `RefreshIcons`；开启 TargetIcons 时 `ResolveMinimapIconLabel` 也同样会返回 MapIcons 的规范标签，问题同样存在。
+- 修复（只改 filthy-cheater-mod 客户端 overlay）：
+  - `MapIcons.cs` 新增 `IsAscendancyTrialPortal(iconId, nativeDisplayName)`：只对 `EntrancePortal` 且原生显示名含「升华试炼」或 `Trial of Ascendancy` 返回 true。新增 `LabelForIcon(iconId, kind, label, nativeDisplayName)`：仅当 `kind == Exit` 且上述上下文命中时把 label 从「区域出口」改为「升华试炼」，不改变 icon kind / event slot / 颜色规则。普通 EntrancePortal、普通区域出口、Harvest 返回门、LabyrinthDoor 保持原标签。
+  - `MapHack.cs` `RefreshIcons`：分类后、Harvest 调整之前调用 `label = MapIcons.LabelForIcon(icon.IconId, kind, label, NativeDisplayName(icon.EntityId))`（图标层，当前 TargetIcons=false 实际生效）。
+  - `MapHack.cs` `ResolveMinimapIconLabel`：非 Boss/非 Strongbox 的图标分类返回改为同一个 `LabelForIcon` 结果（目标层；TargetIcons=true 时一致）。
+  - `tools/check_filthy_zh.py` markers 增加 `IsAscendancyTrialPortal`（MapIcons）与 `LabelForIcon`（两个文件）。
+  - `work/filthy-fork/tests/selfcheck/Program.cs`：新增 2 组断言：命名 `EntrancePortal` + 升华试炼 / Trial of Ascendancy 才识别为 Trial gate；普通 EntrancePortal、区域出口、LabyrinthDoor、Harvest 返回门不被错改。MapIcons 未改 `TryClassify("EntrancePortal")` 通用结果为 Exit/区域出口。
+  - 用户 fork `feat/maphack-zh-improvements` 提交 `a36b4f1ed6e3430cc39c5845f6992dfdb1fd0296`（已推送 origin=maoniufei/filthy-cheater-mod，远端已核对）。
+- 验证：
+  - `selfcheck.exe maphack-icons` exit 0，96 条 `ok`（含新断言；日志 `analysis/stats-stall-20261223/v20-maphack-icons-selfcheck.log`，构建日志 `v20-selfcheck-build.log`）。
+  - `python scratch/refresh_filthy_manifest.py` 更新 2 个 overlay hash；`zh-mods.ps1 Build -OnlyMod filthy-cheater-mod` 成功、dotnet 0 warning / 0 error、`ok:true`（79 upstream / 56 overlay / 478 menu），术语表 1371 条 / 翻译记忆 5786 条审计通过；`Check` 通过（Validation: 0 error(s), 1 warning NC009 已审阅 RawAccess），`Check` 在加 marker 后重新运行 exit 0；`Install` 成功（`Installed filthy-cheater-mod v0.3.0`、`Verified loaded client assembly ... sha256=A6F7BC335EC2CED808B4B1E93133CDE2B12E1AD40BDE17DAA54B5C6F375111C6`、2 files match reviewed package）。
+  - 安装后 Client DLL `A6F7BC335EC2CED808B4B1E93133CDE2B12E1AD40BDE17DAA54B5C6F375111C6`（包=安装目录；重启后仍同）；Server DLL `88326565C3A25E1635BC1FC1E0BBFC8EB3D2E310E0FCAE93ADCC00E58A4D4C26`；ZIP `8DD4B15B261A41C546675EB20F37C9C9A2586DD5CD0A9F07301E97DD71ACB757`。Hash 校验走 `Get-FileHash` 包/安装目录一致。
+  - `live.ps1 -Stop` → 安装 → 14:13 `live.ps1 -Release` 重新启动；客户端 14:14:35 已进入藏身处且 `14:14:34.553 [lece] ... content compatible`，无 digest 拒绝。**未实机跑到升华试炼传送门截图确认新标签**；只验证了分类/标签单元断言、构建/Check/Install 与客户端可进入。需要用户下一次看到该传送门确认「升华试炼」替代「区域出口」。
+  - 日志：`analysis/stats-stall-20261223/v20-filthy-{build,check,install}.log`、`v20-necropolis...` 不相关。修复记录本地 overlay 不是 git 跟踪；仓库 fork 提交 a36b4f1 含源码与 selfcheck。
+- 风险与回退：仅在 `EntrancePortal` + Exit + 显示名含升华试炼/Trial of Ascendancy 时改标签文字，不改 kind、过滤、路径或事件槽；英文/中文名都覆盖，若该对象 DisplayName 为空则仍显示区域出口（待实机确认）。回退：Waypoint 旧备份 `Mods/.replaced/82259279ff4a45cc87bcf055133df2f0`（旧客户端 `582408061C3E097B...`，Harvest 最终版）或 revert `a36b4f1`，重跑构建/安装。此前 13:22 的 LabyrinthDoor 猜测为错误，保留作历史但以本条为准。
