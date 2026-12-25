@@ -464,3 +464,17 @@
 - 修复：StepPlayerStats 的慢阶段计时包装器改为调用 StepPlayerStatsCore(player, currentArea)，Core 签名接收 GameArea? currentArea；仅透传原有参数，不改变 Stats 规则或诊断阈值。提交：与本地 fix-log 同提交 fix(perf): pass currentArea through slow-stats wrapper。
 - 验证：E:\LocalExile 在 local/integrated-fixes 上 dotnet build GameServer.slnx -c Release 成功，0 警告 0 错误；main 在 75bc9323b 上同样 Release 构建成功 0/0。dotnet test 三套：Data 49/49、Core 572/572、Gateway 73 通过 / 1 跳过（共 74）；未实机（纯分支重放/诊断代码透传）。
 - 风险与回退：改动只在本地分支的诊断包装器，行为等价于重放前的同一 currentArea 作用域；如遇回归可 git revert 该提交，或回到 backup/local-integrated-fixes-20261225-pre-rebase（旧历史 c5209ebbc）。
+
+
+## 2026-12-25 11:55 服务端更新到 main 后复测：11:55:11 MapWorldsSilo 入口 196ms；诊断随 main 丢失后已恢复
+
+- 现象：用户 11:55 发图“又出现卡顿了，不过服务端更新过”。截图生成时间 11:55:33，落在本次 11:55:11 事件之后。当前 checkout 已不是昨天的 `local/integrated-fixes`，而是 `main` (`75bc9323b`, origin/main) —— 服务端更新的同时，昨天加的 `[load-parts]`/`[load-events]`/`[Settlers]` 等诊断没有编译进运行中的 binary。
+- 先查记录：沿用 12/24 13:33 的结论（13:27 两次：necropolis RulesetAction 313ms + 入口 337ms）以及 13:15/13:23 的 load-parts。reflog 显示 HEAD 在 11:23 前从 local/integrated-fixes 切到 main；fork 的 local/integrated-fixes（304aeb3d6，2026-12-25 10:46）仍以当前 main 为 base 并包含 38 个本地 docs/diagnostics/perf 提交，且 `git merge-base` = 75bc9323b。
+- 证据（更新后 main 运行的归档 `E:\LocalExile\logs\archive\20261225-115647\live-gateway.log`，11:23–11:56）：
+  - **11:55:11.422** `<= 0x007d area generated: tileHash=0x771672da ...`；11:55:11.427 `=> 0x0018 You have entered MapWorldsSilo`；**11:55:11.618 `slow handler: 0x007d took 196 ms`**；**11:55:11.639 `slow frame 57: input 215 ms ... area 2 ms ... gc pause?`**（gc=0，`slowest systems monster ailments 1ms, monster scheduler 1ms`）。
+  - 11:55:19.582 `[latency] ... InputQueue=217.74 Handler=196.19 Message=196.17`；即该 196ms 体现在此连接延迟尖峰上。没有 `[load-parts]`（main 无诊断分支），只能确认是 0x007d 入口 handler，无法拆出 send-player/populate/run-player-entered。
+  - 同一更新后运行还有其他更长的阻塞（不是 11:55 的 196ms）：11:33:50.385 `mercenaries326 RulesetAction(0xa0) took 288 ms` → `slow frame 15724 settle 354ms` + `slow frame 12 input 299ms`；**11:34:12.768 `le-trade-bridge Packet 0x01e2 took 3069 ms` → `slow frame tick ... 2964 ms after ...`**（并已发出 `0x01e3 Market answer to request 12`）；11:28:36.712 `necropolis BuryCoffin handled=True took 116ms`；11:48:33.872 `BuryCoffin 69ms`；11:25:00.184 `settle 391 ms` + 11:25:00.713 `input 521 ms`（启动/首次入口）。这些是不同 owner/路径的独立停顿，不能都归到 map entry。
+- 本轮处理：确认服务端已切到 main 后诊断缺失；将 checkout 切回 `local/integrated-fixes`（base 仍是 main 75bc9323b，包含 304aeb3d6 的新 perf fix 与昨天诊断），11:56–11:58 用 `Game_TRACE=lag,latency` 重启。确认 `[load-parts]`/`[load-events]` 恢复：11:58:20.372 `HideoutBlankAbyss 381 ms: send-player=194, run-player-entered=121, ...`；`PlayerEntered Incursion 19ms / Betrayal 24ms / Settlers 18ms` 等。未向 main/origin 推送；`local/integrated-fixes` 仍只推 fork。
+- 验证：`live.ps1 -Release` 构建启动成功（11:57 Gateway listening after 12s；client pid 24212）；诊断日志在新运行已输出。本轮没有重新跑 Core/Data/Gateway 测试（只切回已存在的提交，无新的源码改动）。**仍未修复；需等下一次在带诊断的代码上复现 0x007d 196ms/更大入口，才有 load-parts 细分。**
+- 风险与回退：切回 local/integrated-fixes 会让运行时包含昨天至今天的诊断和 304aeb3d6/perf 提交，但不改变 main 的功能基线；若要回到纯 main 可 `git switch main`（诊断随之消失）。新增其他阻塞（尤其 le-trade-bridge 3069ms）需要单独处理，不能算在 map entry 头上。
+- 相关：12/24 13:33 条目；11:34:12 `le-trade-bridge Packet 0x01e2 3069ms` 是服务端更新后的新强线索；`Mods/LocalExile-Mods` `zh-cn/necropolis` 34e1461。
