@@ -536,3 +536,19 @@
 - 验证：`tools/trade_client_zh.py --verify-only`（55 overlay）；`zh-mods.ps1 Build -OnlyMod le-trade-bridge` exit 0（0 warning/0 error）；`Check` exit 0（0 error/0 warning）；关闭游戏/网关后 `Install` exit 0（`Installed le-trade-bridge v0.4.11`、`70 files match the reviewed package`）。构建日志 `Mods/localization-zh/out/logs/le-trade-bridge-faustus-npc-{build,check,install}.log`。实机 LECE 1.9.0：搜索得到模拟卖家 `MonkSmith` 的有效 offer（`4d979808-f8a9-4857-99b9-85859b307b44`），经 `requests` 发 `travel`（`kind=market, owner=MonkSmith`）后，成功日志 `Mods/localization-zh/out/logs/le-trade-bridge-faustus-npc-live-success.log` 记录 12:27:43.339 `create npc ... Faustus ... (423, 345)`，12:27:44.353 `0x008e le-trade highlight Betrayal's Sting Steel Ring`，12:27:44.354 `0x008c le-trade merchant window of MonkSmith`。此前未 ready 时也验证不弹错误「已无商品出售」；修好后的合法 trader 请求不再出现 404 重试日志。
 - 产物：server DLL `615A754DE51B046F94A15FEF961E77F836B10170F728C5E8059FA1DF8C329B39`，client DLL `04FE75F7E92D5A3E83679646C52F639744140BF6A2E067325E7A7F70B28BC7AF`，ZIP `30D903B41036757E0484DC07E1FF2EB0AA0A0D51E09810087ABCFB108FB141AA`；安装目录与 `out/packages/le-trade-bridge` 一致。`Install` 前旧版备份保留在 Waypoint `.replaced\bf3b0d9c490d4c2f9f3fca3c93b6fc5d`，也可 revert `f738636`。无新增用户设置、物品或数据库迁移。
 - 风险与回退：`EnsureFaustus` 直接调用宿主公开 `Game` helper（`HideoutFurniture`/`Npcs.Place`/`SpawnNpc`），LocalExile 升级后需重测；Faustus 是当前买家的私有 NPC，不写入卖家藏身处。若 NPC 仍不出现，5 秒后的 `still has no Faustus` 日志会指出区域、owner 和实例。回退上述 commit 并重新安装旧包即可，无数据回退步骤。
+
+
+## 2026-12-25 12:53 12:52 MapWorldsSilo 入口 389ms（Betrayal AreaPopulated 127ms）与 [area-tick] owner 细分
+
+- 现象：用户 12:52 发图“卡顿又出现了”。当前服务器进程为 12:49:52 新启动（`[content] ... f0ad...`，Betrayal 12:49:55 加载），客户端 12:49:58 启动，跑的是带 `[area-tick]` / EveryAsPlayer work 日志的 `3c3bd9040`。
+- 证据（`E:\LocalExile\logs\live-gateway.log`）：
+  - **12:50:09–10** 进入藏身处后的内容 tick：`[area-tick] excitingitems 40ms, le-trade-bridge 57ms, qol 27ms, CurrencyExchange 21ms`（其余 <10）；`12:50:10.036 EveryAsPlayer tick <StartContentTick>b__1 took 177 ms`；`12:50:10.066 slow frame 6: area 215ms (timers 209) gc pause 32ms`。这是重启后第一个藏身处，也有 177ms 的 per-frame content tick。
+  - **12:52:27.545 `slow frame 4145: settle 1169 ms`**（客户端 loading）；`12:52:29.480 <= 0x007d area generated ...`；`12:52:29.507 => 0x0018 You have entered MapWorldsSilo`。
+  - `12:52:29.613 AreaPopulated Mercenary 11ms`；**`12:52:29.743 [events] Betrayal AreaPopulated took 127 ms` / `[load-events] AreaPopulated Betrayal 127ms`**；`AreaGenerated Game 5ms,17ms`；`PlayerEntered Blight 24ms, Betrayal 36ms`；`ClientReady necropolis 9ms`。
+  - `12:52:29.869 [load-parts] ... MapWorldsSilo 389ms: send-player=58, populate=208, fixtures=29, run-player-entered=80, client-ready=9`；`slow handler: 0x007d took 389ms`；`12:52:29.888 slow frame 57: input 407ms ... gc pause 13ms`。
+  - 进图后首次战斗：`12:52:34.022 slow frame 191: area 117ms ... slowest systems monster damage over time 113ms`；其他 content ticks 20ms/19ms/15ms/32ms（qolhub, Delirium, StartResourceRecovery）。
+- 根因判断（部分待验证）：这次 389ms 的入口成本主要来自 `populate=208ms`，其中 **Betrayal 的 AreaPopulated 单次 127ms**（大量 Betrayal 怪物/`0x02bb` 创建，日志可见 Fortification 3 walls/5 turrets/4 healing totems 等，约 .623–.743），以及 `run-player-entered=80ms`（Betrayal PlayerEntered 36ms、Blight 24ms 等）。同一路径的 1.2s/164ms/177ms 则来自 `StartContentTick` 的 per-frame AreaTick，且 [area-tick] 显示该 177ms 由多个 mod（le-trade-bridge 57、excitingitems 40、qol 27、CurrencyExchange 21 等）分摊。**尚未做优化**；Betrayal 127ms 是否包含冷 JIT/首次使用，还需第二次同进程 Betrayal 入口对比（当前该进程只出现过这一次 Betrayal AreaPopulated 日志）。
+- 本轮没有新的源码修改；保留现有诊断。上轮本地提交 `3c3bd9040`（代码）/`bed963840`（记录）和本轮记录需要同步到 fork；前两次 `git push fork local/integrated-fixes` 因 GitHub 443 连接失败未成功（远端仍是 `14ae117b0`，若随后恢复会重试）。
+- 验证：诊断日志均已实际输出（`[area-tick]`、`EveryAsPlayer tick`、`[load-events]`）；`content compatible` 正常，没有 digest 拒绝。
+- 下一步：优先对 `BetrayalEncounter.Place`（127ms）与 `StartContentTick` 的首次 AreaTick owner（177ms）做分阶段/冷热对比；临时不要重启，以便第二次 Betrayal 入口能验证是否 JIT。
+- 相关：12:11 条目（1.2s StartContentTick 首发）、12/25 11:55 的 196ms、12/24 13:27 的 necropolis / 337ms。
