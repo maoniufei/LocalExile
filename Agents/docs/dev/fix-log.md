@@ -456,3 +456,11 @@
 - 产物哈希：server DLL `6E99BF66ED11650019831105385B3BC0EF448E82ACE3CFF5DF60868C9B9815FF`；client DLL `A5234767CC9AEC3C5416E032FA70991F9F391A5A0ADB81C8C9198DB1C02DA4B8`；ZIP `9C5C3BE02B94EC2FD97392D47370005853E8E768BEE4E1595E0BD08CFD5DE342`。
 - 提交/推送：`3cde52af3c7e97c6c91e43179b89a7173467ca8e`（`fix(web): translate missing item mod lines and drop English sublines`），已推送用户仓库 `maoniufei/LE-Trade` 的 `feat/i18n-zh-overlay` 与 `main`，远端 HEAD 已核对；PR #34 正文/head 已更新（之前 17:50 的 `c688044` 仍包含）。未推上游仓库。
 - 风险/回退：`withMods` 的 id fallback 只作用于显示字段 `modsTr`，不改 item 原 text、id、搜索、剪贴板 statOfLine；仅「hash 数组长度 === 该 section 可见行数」时使用 index，避免把不齐的 enchant 多行错配。`zh.statmap-extra` 新增的 14 条仅精确键；两行星团主题是 10%/12% 固定值的原文，若以后官方改数值需同步改键/模板。ItemPopup 的 `BRACKETS` 控制对中文单语包关闭所有英文副行，对 bilingual 包保持旧效果。回退 commits 可用 `git revert 3cde52a`；本轮安装前备份 `Mods\\.replaced\\d3e241e0fe9d42a4ac0c3619b4c2a711` 与 `Mods\\.replaced\\c801c57b9dc34eb492fbb41b4e497985`，前轮 17:50 备份仍保留。
+
+## 2026-12-25 10:45 本地集成分支重放到新 main 后 slow-stats 包装器编译修复
+
+- 现象：上游 PR #2531/#2532/#2534/#2571 合并后，把 local/integrated-fixes 的本地独有提交 rebase 到 origin/main 75bc9323b；Release 构建报 Modules/Core/Game/Skill/PlayerStatsCache.cs(499,20) error CS0103: 当前上下文中不存在名称 currentArea。rebase 文本无冲突，但语义上漏了参数。
+- 根因：上游 PR #2506 系列已把 StepPlayerStats 的 currentArea 形参直接用于方法体；本地诊断提交 2e30a5379（原 e3854024f）把方法拆成包装器和 StepPlayerStatsCore(Player player) 时没有把 currentArea 传进去，旧基线时它还是同一方法内的局部变量。
+- 修复：StepPlayerStats 的慢阶段计时包装器改为调用 StepPlayerStatsCore(player, currentArea)，Core 签名接收 GameArea? currentArea；仅透传原有参数，不改变 Stats 规则或诊断阈值。提交：与本地 fix-log 同提交 fix(perf): pass currentArea through slow-stats wrapper。
+- 验证：E:\LocalExile 在 local/integrated-fixes 上 dotnet build GameServer.slnx -c Release 成功，0 警告 0 错误；main 在 75bc9323b 上同样 Release 构建成功 0/0。dotnet test 三套：Data 49/49、Core 572/572、Gateway 73 通过 / 1 跳过（共 74）；未实机（纯分支重放/诊断代码透传）。
+- 风险与回退：改动只在本地分支的诊断包装器，行为等价于重放前的同一 currentArea 作用域；如遇回归可 git revert 该提交，或回到 backup/local-integrated-fixes-20261225-pre-rebase（旧历史 c5209ebbc）。

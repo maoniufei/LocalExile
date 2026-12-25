@@ -467,7 +467,7 @@ public static partial class Game
             ? beforeGraph.RuleRuns : 0;
         try
         {
-            StepPlayerStatsCore(player);
+            StepPlayerStatsCore(player, currentArea);
         }
         finally
         {
@@ -485,7 +485,7 @@ public static partial class Game
         }
     }
 
-    static void StepPlayerStatsCore(Player player)
+    static void StepPlayerStatsCore(Player player, GameArea? currentArea)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent
             || player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)) return;
