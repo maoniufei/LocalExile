@@ -478,3 +478,21 @@
 - 验证：`live.ps1 -Release` 构建启动成功（11:57 Gateway listening after 12s；client pid 24212）；诊断日志在新运行已输出。本轮没有重新跑 Core/Data/Gateway 测试（只切回已存在的提交，无新的源码改动）。**仍未修复；需等下一次在带诊断的代码上复现 0x007d 196ms/更大入口，才有 load-parts 细分。**
 - 风险与回退：切回 local/integrated-fixes 会让运行时包含昨天至今天的诊断和 304aeb3d6/perf 提交，但不改变 main 的功能基线；若要回到纯 main 可 `git switch main`（诊断随之消失）。新增其他阻塞（尤其 le-trade-bridge 3069ms）需要单独处理，不能算在 map entry 头上。
 - 相关：12/24 13:33 条目；11:34:12 `le-trade-bridge Packet 0x01e2 3069ms` 是服务端更新后的新强线索；`Mods/LocalExile-Mods` `zh-cn/necropolis` 34e1461。
+
+
+## 2026-12-25 12:11 12:00:20 的 1.2s 帧定位到 StartContentTick；重启后 LECE digest 拒绝及恢复
+
+- 现象：用户 12:00 左右说“刚才又出现了”。`E:\LocalExile\logs\archive\20261225-120124\live-gateway.log`：`12:00:20.081 [area] timer tick ModuleLifetime took 1193 ms (interval 1)`，同 .081 `=> 0x02c9 MapMobsSnapshot`；`12:00:20.110 [frames] slow frame 201: area 1220 ms (its step 1220: deferred 0, commands 0, input systems 0, timers 1202, events 0, systems 18); gc pause 0 ms`；`12:00:20.111 slow frame tick: 0x001c sent 945 ms after 0x001b was read`。无 `[events]` 慢回调日志（说明不一定是单个 AreaTick owner ≥30ms）。
+- 先查记录：接续 12/25 11:55 的 post-update MapWorldsSilo 入口 196ms 及 12/24 13:27 的 necropolis 313ms / 入口 337ms。这一条是新的、更大的 `timer tick ModuleLifetime`（interval 1）。
+- 本轮新增证据：`AreaTimers` 慢日志现在带 callback 方法名。12:06:52.835（重启后刚进藏身处）显示 `[area] timer tick ModuleLifetime <>c__DisplayClass9606_0.<EveryAsPlayer>b__2 target=<>c__DisplayClass9606_0 owner=0x20000001 took 159 ms (interval 1)`。`EveryAsPlayer` 是 `PlayerTimers.cs` 的通用 per-frame/定时玩家回调封装（`OnTick` 内调用 `AsPlayer(player, updates, run)`）；12:08:56 重启后又输出 `<StartContentTick>b__1 ... took 164 ms`（同一帧 `slow frame 35 area 210 ms timers 203`）和 `<StartPlayerMinions>b__1 27ms`、`<StartResourceRecovery>b__3 10ms`。
+  - 因此 12:00:20 的 1193ms 最可能来自 `Game.StartContentTick`（`PlayerTimers` 的 per-frame 内容 tick → `GameEvents.AreaTickRunner.Run(FrameSeconds)`）。12:08:56.490 第一次 `StartContentTick` 用 164ms，12:11:07.761 又是 129ms；这个 per-frame content tick 在每次进入地图/藏身处后的首帧明显偏重。
+  - 12:11:07 该次 129ms 时，新增 `[area-tick]` owner 细分已生效：`CurrencyExchange 24ms`、`excitingitems 39ms`、`le-trade-bridge 15ms`、`qol 21ms`（其余 <10ms）。12:00:20 的 1193ms 发生时此 `[area-tick]` 逐 owner 计时还没加，需等下次再捕获；不能用 129ms 的这组分摊当成 1.2s 的同分布。
+  - 另外复现了 LECE digest 拒绝：12:02:45.527 `[lece] ... content missing or mismatched LECE content digest. Expected gameplayContentDigest b0b20... or contentRowMapDigest f0ad...`（12:02:45/52 两次，连接被 content refused 后断开）。当时有 2 个 Game.patched 进程（15908/22404，同时 12:01:52-53 启动）；`.merged-cache` 的 mtime 12:02:14 晚于 Gateway 12:01:40 的 `[content] mods ... content f0ad...`。12:05 重新启动（单 client、Gateway 12:05:41 读取 cache 后启动）后 `[lece] ... content compatible` 恢复，12:06:49 进入 HideoutBlankAbyss；之后重启也 compatible。**根因待验证**：疑似重启时 merged-cache 重新生成/多 client 并发读取导致 client 握手 digest 不匹配；未改任何 digest 校验逻辑或 cache 内容。
+- 本轮代码（诊断）：
+  - `src/GameServer.Gateway/Area/AreaTimers.cs`：timer tick/end 日志现在带 `DeclaringType.Method`、delegate target type、owner。
+  - `Modules/Core/Game/Player/PlayerTimers.cs`：在 `EveryAsPlayer` 的 OnTick 外计时 ≥10ms 输出 `[area] EveryAsPlayer tick work.Method target ... owner ... took ... (interval ...)`，本次指出 `<StartContentTick>b__1` 等具体 work。
+  - `src/GameServer.Gateway/Modding/GameEvents.cs`：`RunAreaTick` / `RunAreaTickSlowAsync` 对每个 owner 单独计时 ≥10ms 输出 `[area-tick] Owner N ms`（保留旧的 `[events] ... AreaTick took`）。
+  - 提交 `3c3bd9040`（当前 `local/integrated-fixes`，base main `75bc9323b` + 已有本地诊断/perf）。**推送 GitHub 暂时失败：`Failed to connect to github.com port 443 after 2078 ms`，待重试。**
+- 验证/恢复：12:05/12:07/12:09 多次 `live.ps1 -Release` 重启（12:10 启动 client 28608/24716；用户 12:11:06 登录成功，`[lece] ... content compatible`，12:11:07 进入藏身处）。`[area-tick]`、`[area] EveryAsPlayer tick ... <StartContentTick>b__1` 均已实测输出。本轮仅诊断，**修复未实现**。
+- 风险与回退：新增计时和日志只在 ≥10ms 输出；回退 `3c3bd9040` 即可（回到 14ae117b0）。重复 client 与 cache rebuild 的竞态待查；目前不要再重新生成 `.merged-cache` 或改内容 mod，除非重现 digest 拒绝并确认。
+- 相关：11:55 条目的 196ms 入口；12/24 13:27 的 313ms necropolis；本条 12:00:20 的 1.2s 是 `StartContentTick`（待下次 `[area-tick]` owner 列表确认组成）。
