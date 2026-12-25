@@ -231,7 +231,7 @@ public sealed class AreaTimers
                     {
                         double ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
                         if (ms >= 10)
-                            Console.WriteLine($"[area] timer end {timerSource?.GetType().Name ?? "?"} took {ms:0} ms");
+                            Console.WriteLine($"[area] timer end {timerSource?.GetType().Name ?? "?"} {onEnd?.Method.DeclaringType?.Name}.{onEnd?.Method.Name} target={onEnd?.Target?.GetType().Name ?? "-"} owner={timer.Owner} took {ms:0} ms");
                     }
                     continue;
                 }
@@ -246,7 +246,7 @@ public sealed class AreaTimers
                     }
                     double ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
                     if (ms >= 10)
-                        Console.WriteLine($"[area] timer tick {timerSource?.GetType().Name ?? "?"} took {ms:0} ms (interval {timer.Interval})");
+                        Console.WriteLine($"[area] timer tick {timerSource?.GetType().Name ?? "?"} {onTick.Method.DeclaringType?.Name}.{onTick.Method.Name} target={onTick.Target?.GetType().Name ?? "-"} owner={timer.Owner} took {ms:0} ms (interval {timer.Interval})");
                 }
                 lock (gate)
                 {

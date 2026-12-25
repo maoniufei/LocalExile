@@ -1184,8 +1184,15 @@ public static class GameEvents
             if (!task.IsCompletedSuccessfully)
                 return RunAreaTickSlowAsync(work, player, seconds, i, owner, task, started);
             GameEventOwners.LogIfSlow(owner, nameof(AreaTick), started);
+            LogTickOwner(owner, started);
         }
         return Task.CompletedTask;
+    }
+
+    static void LogTickOwner(string owner, long started)
+    {
+        double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        if (ms >= 10) Console.WriteLine($"[area-tick] {owner} {ms:0} ms");
     }
 
     static async Task RunAreaTickSlowAsync(List<(string Owner, Func<Player, double, Task> Run)> work, Player player, double seconds,
@@ -1194,11 +1201,14 @@ public static class GameEvents
         try { await firstTask; }
         catch (Exception ex) { GameEventOwners.Failed(firstOwner, nameof(AreaTick), ex); }
         finally { GameEventOwners.LogIfSlow(firstOwner, nameof(AreaTick), started); }
+        LogTickOwner(firstOwner, started);
         for (int i = index + 1; i < work.Count; i++)
         {
             var (owner, run) = work[i];
+            long oneStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             await GameEventOwners.Guard(owner, nameof(AreaTick), (run, player, seconds),
                 static tick => tick.run(tick.player, tick.seconds));
+            LogTickOwner(owner, oneStarted);
         }
     }
 

@@ -19,15 +19,25 @@ public static partial class Game
             Interval = interval,
             OnTick = timer =>
             {
-                if (player.Closed || !keep())
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                try
                 {
-                    timer.Cancel();
-                    return;
+                    if (player.Closed || !keep())
+                    {
+                        timer.Cancel();
+                        return;
+                    }
+                    if (!pass.IsCompleted || !CurrentGameWork || player.LeavingArea || player.Paused
+                        || player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)
+                        || needsWork?.Invoke() == false) return;
+                    pass = AsPlayer(player, updates, run);
                 }
-                if (!pass.IsCompleted || !CurrentGameWork || player.LeavingArea || player.Paused
-                    || player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)
-                    || needsWork?.Invoke() == false) return;
-                pass = AsPlayer(player, updates, run);
+                finally
+                {
+                    double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                    if (ms >= 10)
+                        Console.WriteLine($"[area] EveryAsPlayer tick {work.Method.DeclaringType?.Name}.{work.Method.Name} target={work.Target?.GetType().Name ?? "-"} owner=0x{player.Id:x} took {ms:0} ms (interval {interval})");
+                }
             },
             OnCancel = stopped,
             Owner = new EntityId(player.Id),
