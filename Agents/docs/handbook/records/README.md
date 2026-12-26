@@ -21,6 +21,7 @@
 | mod | [mod/forbiddencrafting.md](mod/forbiddencrafting.md) | 禁忌制造 Forbidden Crafting 0.7.1 物品卡、内嵌词库、适配器更新。 |
 | mod | [mod/qolhub.md](mod/qolhub.md) | QOL Hub / LocalExile-QOL 1.5.0 合并与汉化。 |
 | mod | [mod/necropolis.md](mod/necropolis.md) | Necropolis 本地汉化、中文输入、拖拽及 LECE 适配。 |
+| mod | [mod/modfinder.md](mod/modfinder.md) | Mod Finder 1.0.1/1.0.2：中文字体缩放、库存词缀查找按钮对齐原生鉴定/整理，并匹配原生4K按钮皮肤。 |
 | waypoint | [waypoint.md](waypoint.md) | Waypoint 启动器的汉化、上游合并、安装与回归。 |
 | server | [server.md](server.md) | LocalExile 服务端核心、性能慢帧/网络诊断、上游 PR 审查、本地集成/构建/重启与客户端 digest。 |
 
