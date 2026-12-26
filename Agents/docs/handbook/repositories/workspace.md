@@ -13,7 +13,7 @@
 | `AGENTS.md` | 精简后的工作区规则入口。 |
 | `tools/` | 约503MiB的常备调试工具（dotnet-counters/dump/trace、ilspycmd、LECE HTTP/性能探针脚本与依赖）；属于可复用工具，不是一次任务临时脚本。 |
 | `deliverables/` | 7个仍可查阅的最终报告/上游 issue 资料（约0.06MiB）。已删除过期 `necropolis-1.2.9.zip`、`necropolis-1.2.10.zip` 和空旧 `qolhub-zh-cn-2026-12-20` 暂存目录。 |
-| `artifacts/le-trade-restore-no-rewrite-acceptance/` | 仅当前 pausedMs 修复的收敛验收证据（13个结果/日志文件，约0.08MiB），保留 `live-copy-installed-results.json` 等；调试探针脚本/重复诊断日志已清。 |
+| `artifacts/le-trade-restore-no-rewrite-acceptance/` | 仅当前 pausedMs 修复的收敛验收证据（13个结果/日志文件，约0.08MiB），保留 `live-copy-installed-results.json` 等；调试探针脚本/重复诊断日志已清。另有 `gateway-detached.log` 已请求删除，但可能因运行中的 Gateway 仍持有句柄而处于 Windows 待释放状态，不属于保留证据；服务正常重启后会消失。 |
 
 ## 已清理范围
 

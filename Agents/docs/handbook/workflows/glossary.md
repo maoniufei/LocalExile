@@ -2,7 +2,7 @@
 
 > **更新后汉化先读流程：** 任何 mod 出现上游更新或需要做更新后的汉化时，先完整阅读并执行 [`mod-localization.md`](mod-localization.md)，再使用本字典“先查后译、译后回填”。该流程已纳入 `E:\LocalExile\AGENTS.md` 的 Universal rules。
 
-本目录是 `E:\LocalExile\Mods\localization-zh` 的**规范术语源**和**汉化前查词入口**。目标只有两个：同一个名称始终用同一种译法；没有收录的新名称在完成汉化后回流字典，越用越全。
+规范数据位于 `E:\LocalExile\Mods\localization-zh\glossary`：它是 `localization-zh` 的**规范术语源**和**汉化前查词入口**；本档只说明其使用规则。目标只有两个：同一个名称始终用同一种译法；没有收录的新名称在完成汉化后回流字典，越用越全。
 
 ## 硬性规则：先查后译，译后回填
 
