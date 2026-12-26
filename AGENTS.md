@@ -54,7 +54,3 @@ Decide the layer before writing code, and name it in the PR description ([module
 - **Client builds & RE addresses:** Only builds in `src/GameServer.Core/Protocol/ClientBuilds.cs` run (never loosen; new builds require `compare_builds.py`, table comparison, and live-run evidence: [tooling](Agents/docs/re/tooling.md) §11). Docs/scripts record 3.29.3c (build 327984) addresses; runtime globals use `globalAt` (`scripts/dev/client-control.js`) or `MOVED` (`scripts/re/frida/common.js`).
 - **Hot paths (per hit, kill, or stat lookup):** Read [performance](Agents/docs/dev/performance.md#hot-paths) before changing player stat building or item-stat lookup and include before/after `stat-builds` CPU measurements in the PR.
 - **Level generation (`LevelGenerator`, `scripts/re/levelgen/`):** Run via `scripts/re/levelgen/lg.ps1` (not `dotnet run`) and pass `scripts/re/levelgen/gate.ps1` (`-Save` baseline) before committing ([re/011](Agents/docs/re/011-level-generation.md) §8).
-
-## 个人工作手册入口（用户本地规则，不改变以上官方规则）
-
-在本机为用户维护工程时，个人长期规则、更新流程、字典规则、按 mod/waypoint/server 分类的修复记录与仓库档案统一在 [`Agents/docs/handbook/README.md`](Agents/docs/handbook/README.md)。改前先读 [`project-rules.md`](Agents/docs/handbook/project-rules.md) 并检索 [`records/README.md`](Agents/docs/handbook/records/README.md)；修完只向对应分类档追加，不再写旧 fix-log 或 localization README 时间线。个人规则补充官方规则；官方 Universal/subsystem rules 与上游 PR 要求继续有效。
