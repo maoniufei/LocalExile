@@ -10,7 +10,7 @@
 ## 分支与工作树状态（整理时）
 
 - 本地 `main` 基线：`cb65496051c9b65a331479d50f30d3af6b6ff95a`，整理前与 `origin/main` 对齐。
-- `fork/main` 整理前为旧远端 tip `8f64b370bc97`；旧 tip 是本地基线的祖先，落后786个上游提交。本轮文档整理把本地 `main` 的提交推送到用户 `fork/main` 仅作 fast-forward，不推 `origin`。
+- `fork/main` 整理前为旧远端 tip `8f64b370bc97`；旧 tip 是本地基线的祖先，落后786个上游提交。本轮文档整理把本地 `main` 的提交推送到用户 `fork/main` 仅作 fast-forward，不推 `origin`。 本轮手册提交 `a151308ba09106935077d3759f215317b3ecf6c1` 已推送并核对 `fork/main` 与本地一致；`origin/main` 未推送。
 - 父仓根 `AGENTS.md` 是官方规则；本次只追加个人手册入口，不改变官方 Universal/subsystem rules。官方 `Agents/docs/` 正文不属于个人手册，不改写。
 
 ## 目录角色

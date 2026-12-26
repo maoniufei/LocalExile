@@ -16,5 +16,5 @@
 ## 输出与清理策略
 
 - `out/` 是构建/分析/日志/回滚生成区，可按当前所需保留最新门禁证据和回滚备份，其余迭代临时物可重建，不应当永久文档库。
-- 本轮清理移除了旧 fix-log worktree、已合并/已交付的临时工作树及过期迭代备份/包；只保留当前安装所依赖的输入和明确回滚点。后续重建若重新生成 `out/`，不要恢复把 README/fix-log 当追加目标。
+- 2026-12-26 清理：移除旧 fix-log worktree 及所有临时 checkout/验证输出，整个可重建 `out/` 已清空（当前发布 ZIP 和日志不长期保留；需要时按流程重建，不依赖旧包）。根目录的权威输入 `assets/`、`glossary/`、`patches/`、`reference/`、`scripts/`、`tools/`、`translations/`、`upstream/` 全部保留。后续重建若重新生成 `out/`，不要恢复把 README/fix-log 当追加目标。
 - 本机安装状态、各 mod 映射见 [repositories/README.md](README.md)；变更历史按 mod 名在 `records/mod/`。

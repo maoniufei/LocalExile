@@ -5,7 +5,7 @@
 - 本地：`E:/LocalExile/wp-src`，嵌套独立 Git，位于父仓 ignored/untracked 范围。
 - `origin`：`LocalExile/Waypoint` 官方上游（不推）；`fork`：`maoniufei/Waypoint` 用户仓库。
 - 整理前分支：`zh-cn/main` 跟踪 `fork/zh-cn/main`，基线 tip `1c85cd45676adac2773438c8130c27fdb9b0390f`。工作树另有一个未跟踪临时备份 `batch.json.bak`，不属于用户交付，清除后不提交。
-- 整理改动：旧 `汉化流程.md` 正文迁入本手册 [waypoint.md](../workflows/waypoint.md)，旧流程历史拆入 [records/waypoint.md](../records/waypoint.md)；`AGENTS.md` 与 `zh_tool.py` 的流程路径改指手册；这些是用户 fork 的文档/工具变更，可提交并推 `fork zh-cn/main`。
+- 整理改动：旧 `汉化流程.md` 正文迁入本手册 [waypoint.md](../workflows/waypoint.md)，旧流程历史拆入 [records/waypoint.md](../records/waypoint.md)；`AGENTS.md` 与 `zh_tool.py` 的流程路径改指手册；这些用户 fork 的文档/工具变更已提交 `7b45c6b9077e6060b2e051718b94b7b0fe1c237a` 并推 `fork/zh-cn/main`，远端 HEAD 已核对；临时 `batch.json.bak` 已清除，整理后工作树 clean。
 
 ## 重要资产与边界
 

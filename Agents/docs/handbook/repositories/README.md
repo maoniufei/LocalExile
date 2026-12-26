@@ -12,7 +12,7 @@
 | Waypoint 启动器 | `E:/LocalExile/wp-src` | `fork` = `maoniufei/Waypoint` | `origin` = `LocalExile/Waypoint` |
 | localization-zh（本地汉化工程） | `E:/LocalExile/Mods/localization-zh` | 非独立 Git；overlay/manifest/译源是本机维护源，无单独远端推送 | 各 mod 的 `upstream/`/`reference/` 只读快照 |
 
-各仓详情：[LocalExile.md](LocalExile.md)、[LocalExile-Mods.md](LocalExile-Mods.md)、[LE-Trade.md](LE-Trade.md)、[wp-src.md](wp-src.md)、[localization-zh.md](localization-zh.md)。
+各仓详情：[LocalExile.md](LocalExile.md)、[LocalExile-Mods.md](LocalExile-Mods.md)、[LE-Trade.md](LE-Trade.md)、[wp-src.md](wp-src.md)、[localization-zh.md](localization-zh.md)、[工作区保留项](workspace.md)。
 
 ## 受本地化维护的 mod 映射
 
